@@ -22,8 +22,14 @@ onMounted(async () => {
 })
 
 const toggleSection = (section: 'table' | 'query') => {
-  if (section === 'table') showTableViewer.value = !showTableViewer.value
-  else showQueryEditor.value = !showQueryEditor.value
+  if (section === 'table') {
+    showTableViewer.value = !showTableViewer.value
+    if (!showTableViewer.value) showQueryEditor.value = true
+  }
+  else {
+    showQueryEditor.value = !showQueryEditor.value
+    if (!showQueryEditor.value) showTableViewer.value = true
+  }
 }
 </script>
 
@@ -44,23 +50,25 @@ const toggleSection = (section: 'table' | 'query') => {
       <div class="content-area">
         <div 
           class="collapsible-section" 
+          :style="{ flexGrow: showTableViewer ? 1 : 0 }"
         >
           <div class="section-toggle" @click="toggleSection('table')">
             <span class="toggle-icon">{{ showTableViewer ? '▼' : '▶' }}</span>
             <span>{{ connectionStore.selectedTable ? `Table: ${connectionStore.selectedTable}` : 'Table' }}</span>
           </div>
-          <div v-if="connectionStore.selectedTable && showTableViewer" class="section-content" :style="{ flexGrow: 1 }">
+          <div v-if="connectionStore.selectedTable && showTableViewer" class="section-content">
             <TableViewer />
           </div>
         </div>
         <div 
           class="collapsible-section query-section" 
+          :style="{ flexGrow: showQueryEditor ? 1 : 0 }"
         >
           <div class="section-toggle" @click="toggleSection('query')">
             <span class="toggle-icon">{{ showQueryEditor ? '▼' : '▶' }}</span>
             <span>Query Editor</span>
           </div>
-          <div v-if="showQueryEditor" class="section-content" :style="{ flexGrow: 1 }">
+          <div v-if="showQueryEditor" class="section-content">
             <QueryEditor />
           </div>
         </div>
@@ -150,6 +158,7 @@ const toggleSection = (section: 'table' | 'query') => {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  min-height: 28px;
 }
 
 .section-toggle {
@@ -163,6 +172,7 @@ const toggleSection = (section: 'table' | 'query') => {
   cursor: pointer;
   font-size: 0.8rem;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 .section-toggle:hover {
