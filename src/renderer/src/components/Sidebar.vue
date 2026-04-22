@@ -5,6 +5,26 @@ import { useConnectionStore } from '../stores/connection'
 const connectionStore = useConnectionStore()
 
 const expandedDbs = ref<Set<string>>(new Set())
+const searchQuery = ref('')
+
+const filteredDatabases = computed(() => {
+  if (!searchQuery.value) return connectionStore.databases
+  const query = searchQuery.value.toLowerCase()
+  
+  return connectionStore.databases.filter(db => {
+    if (db.toLowerCase().includes(query)) return true
+    if (db === connectionStore.currentDatabase) {
+      return connectionStore.tables.some(table => table.name.toLowerCase().includes(query))
+    }
+    return false
+  })
+})
+
+const filteredTables = computed(() => (db: string) => {
+  if (!searchQuery.value) return connectionStore.tables
+  const query = searchQuery.value.toLowerCase()
+  return connectionStore.tables.filter(table => table.name.toLowerCase().includes(query))
+})
 
 const isDbExpanded = (db: string) => expandedDbs.value.has(db)
 
@@ -72,9 +92,17 @@ const disconnect = async () => {
         <span>Databases</span>
         <span class="db-count">{{ connectionStore.databases.length }}</span>
       </div>
+      <div class="search-box">
+        <input 
+          v-model="searchQuery" 
+          type="text" 
+          placeholder="Search databases & tables..." 
+          class="search-input"
+        />
+      </div>
       <div class="db-list">
         <div 
-          v-for="db in connectionStore.databases" 
+          v-for="db in filteredDatabases" 
           :key="db"
           class="db-item"
           :class="{ active: connectionStore.currentDatabase === db }"
@@ -86,7 +114,7 @@ const disconnect = async () => {
           </div>
           <div v-if="isDbExpanded(db)" class="table-list">
             <div 
-              v-for="table in connectionStore.tables" 
+              v-for="table in filteredTables(db)" 
               :key="table.name"
               class="table-item"
               :class="{ active: connectionStore.selectedTable === table.name }"
@@ -147,6 +175,29 @@ const disconnect = async () => {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
+}
+
+.search-box {
+  padding: 0.25rem 0.5rem;
+}
+
+.search-input {
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  background: #3c3c3c;
+  border: 1px solid #4c4c4c;
+  border-radius: 3px;
+  color: #e0e0e0;
+  font-size: 0.8rem;
+}
+
+.search-input::placeholder {
+  color: #666;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: #0e639c;
 }
 
 .section-header {
