@@ -1,0 +1,304 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { useConnectionStore } from '../stores/connection'
+
+const connectionStore = useConnectionStore()
+
+const expandedDbs = ref<Set<string>>(new Set())
+
+const isDbExpanded = (db: string) => expandedDbs.value.has(db)
+
+const toggleDb = (db: string) => {
+  if (expandedDbs.value.has(db)) {
+    expandedDbs.value.delete(db)
+  } else {
+    expandedDbs.value.add(db)
+    if (connectionStore.currentDatabase !== db) {
+      connectionStore.selectDatabase(db)
+    }
+  }
+}
+
+const connectTo = async (id: string) => {
+  console.log('Sidebar: connectTo called with id:', id)
+  try {
+    const result = await connectionStore.connect(id)
+    console.log('Sidebar: connect result:', result)
+  } catch (e) {
+    console.error('Sidebar: connect error:', e)
+  }
+}
+
+const deleteConnection = async (id: string, event: Event) => {
+  event.stopPropagation()
+  if (confirm('Delete this connection?')) {
+    await connectionStore.deleteConnection(id)
+  }
+}
+
+const disconnect = async () => {
+  await connectionStore.disconnect()
+}
+</script>
+
+<template>
+  <aside class="sidebar">
+    <div class="sidebar-section connections-section">
+      <div class="section-header">Connections</div>
+      <div class="connection-list">
+        <div 
+          v-for="conn in connectionStore.connections" 
+          :key="conn.id"
+          class="connection-item"
+          :class="{ active: connectionStore.activeConnection?.config.id === conn.id }"
+          @click="connectTo(conn.id!)"
+        >
+          <span class="conn-icon">🗄️</span>
+          <span class="conn-name">{{ conn.name }}</span>
+          <span 
+            v-if="connectionStore.activeConnection?.config.id === conn.id" 
+            class="conn-status connected"
+          >●</span>
+          <button class="delete-btn" @click="deleteConnection(conn.id!, $event)" title="Delete">×</button>
+        </div>
+        <div v-if="connectionStore.connections.length === 0" class="empty-state">
+          No connections
+        </div>
+      </div>
+    </div>
+
+    <div v-if="connectionStore.hasActiveConnection" class="databases-section">
+      <div class="section-header">
+        <span>Databases</span>
+        <span class="db-count">{{ connectionStore.databases.length }}</span>
+      </div>
+      <div class="db-list">
+        <div 
+          v-for="db in connectionStore.databases" 
+          :key="db"
+          class="db-item"
+          :class="{ active: connectionStore.currentDatabase === db }"
+        >
+          <div class="db-header" @click="toggleDb(db)">
+            <span class="expand-icon">{{ isDbExpanded(db) ? '▼' : '▶' }}</span>
+            <span class="db-icon">📁</span>
+            <span class="db-name">{{ db }}</span>
+          </div>
+          <div v-if="isDbExpanded(db)" class="table-list">
+            <div 
+              v-for="table in connectionStore.tables" 
+              :key="table.name"
+              class="table-item"
+              :class="{ active: connectionStore.selectedTable === table.name }"
+              @click="connectionStore.loadTableData(table.name)"
+            >
+              <span class="table-icon">{{ table.type === 'VIEW' ? '👁️' : '📋' }}</span>
+              <span class="table-name">{{ table.name }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <button 
+        v-if="connectionStore.hasActiveConnection" 
+        class="btn-disconnect"
+        @click="disconnect"
+      >
+        Disconnect
+      </button>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.sidebar {
+  width: 240px;
+  min-width: 200px;
+  background: #252526;
+  border-right: 1px solid #3c3c3c;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.connections-section {
+  padding: 0.5rem;
+  border-bottom: 1px solid #3c3c3c;
+}
+
+.connections-section .connection-list {
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.databases-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.databases-section .section-header {
+  flex-shrink: 0;
+}
+
+.databases-section .db-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #858585;
+  padding: 0.4rem 0.5rem;
+}
+
+.db-count {
+  font-weight: normal;
+  color: #666;
+}
+
+.connection-list {
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.connection-item {
+  display: flex;
+  align-items: center;
+  padding: 0.4rem 0.5rem;
+  cursor: pointer;
+  border-radius: 3px;
+  gap: 0.5rem;
+}
+
+.connection-item:hover {
+  background: #2a2d2e;
+}
+
+.connection-item.active {
+  background: #37373d;
+}
+
+.conn-icon {
+  font-size: 0.9rem;
+}
+
+.conn-name {
+  flex: 1;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-status {
+  font-size: 0.6rem;
+}
+
+.conn-status.connected {
+  color: #4caf50;
+}
+
+.db-item {
+  padding-left: 0.5rem;
+}
+
+.db-header {
+  display: flex;
+  align-items: center;
+  padding: 0.3rem 0.4rem;
+  cursor: pointer;
+  gap: 0.3rem;
+}
+
+.db-header:hover {
+  background: #2a2d2e;
+}
+
+.expand-icon {
+  font-size: 0.6rem;
+  width: 12px;
+  color: #858585;
+}
+
+.db-icon, .table-icon {
+  font-size: 0.8rem;
+}
+
+.db-name, .table-name {
+  font-size: 0.85rem;
+}
+
+.table-list {
+  padding-left: 1.2rem;
+}
+
+.table-item {
+  display: flex;
+  align-items: center;
+  padding: 0.2rem 0.3rem;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.table-item:hover {
+  background: #2a2d2e;
+}
+
+.empty-state {
+  padding: 0.5rem;
+  font-size: 0.8rem;
+  color: #666;
+  text-align: center;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding: 0.5rem;
+  border-top: 1px solid #3c3c3c;
+}
+
+.btn-disconnect {
+  width: 100%;
+  padding: 0.4rem;
+  background: #5a1d1d;
+  border: none;
+  border-radius: 3px;
+  color: #f48771;
+  cursor: pointer;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+  margin-top: 0.5rem;
+}
+
+.btn-disconnect:hover {
+  background: #6d2424;
+}
+
+.delete-btn {
+  opacity: 0;
+  background: none;
+  border: none;
+  color: #999;
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0 0.2rem;
+  line-height: 1;
+}
+
+.connection-item:hover .delete-btn {
+  opacity: 1;
+}
+
+.delete-btn:hover {
+  color: #f48771;
+}
+</style>

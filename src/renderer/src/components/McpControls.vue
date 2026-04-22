@@ -1,0 +1,139 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useMcpStore } from '../stores/mcp'
+
+const mcpStore = useMcpStore()
+const showSettings = ref(false)
+const portInput = ref(3456)
+
+const toggleMcp = async () => {
+  if (mcpStore.isRunning) {
+    await mcpStore.stop()
+  } else {
+    await mcpStore.start(portInput.value)
+  }
+}
+</script>
+
+<template>
+  <div class="mcp-controls">
+    <div 
+      class="mcp-status" 
+      :class="{ active: mcpStore.isRunning }"
+      @click="showSettings = !showSettings"
+    >
+      MCP: {{ mcpStore.isRunning ? `Running :${mcpStore.port}` : 'Stopped' }}
+    </div>
+    <div v-if="showSettings" class="mcp-settings">
+      <div class="setting-row">
+        <label>Port:</label>
+        <input 
+          v-model.number="portInput" 
+          type="number" 
+          :disabled="mcpStore.isRunning"
+          min="1024" 
+          max="65535"
+        />
+      </div>
+      <button 
+        class="btn" 
+        :class="mcpStore.isRunning ? 'btn-stop' : 'btn-start'"
+        @click="toggleMcp"
+      >
+        {{ mcpStore.isRunning ? 'Stop' : 'Start' }}
+      </button>
+      <div v-if="mcpStore.error" class="mcp-error">{{ mcpStore.error }}</div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.mcp-controls {
+  position: relative;
+}
+
+.mcp-status {
+  padding: 0.3rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  background: #3c3c3c;
+  cursor: pointer;
+}
+
+.mcp-status.active {
+  background: #2d5a2d;
+  color: #4caf50;
+}
+
+.mcp-settings {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 0.5rem;
+  background: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 4px;
+  padding: 0.75rem;
+  min-width: 180px;
+  z-index: 100;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.setting-row label {
+  font-size: 0.75rem;
+  color: #ccc;
+}
+
+.setting-row input {
+  width: 80px;
+  padding: 0.3rem;
+  background: #1e1e1e;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  color: #d4d4d4;
+  font-size: 0.8rem;
+}
+
+.setting-row input:disabled {
+  color: #666;
+}
+
+.btn {
+  width: 100%;
+  padding: 0.4rem;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.btn-start {
+  background: #2d5a2d;
+  color: #4caf50;
+}
+
+.btn-start:hover {
+  background: #3d7a3d;
+}
+
+.btn-stop {
+  background: #5a1d1d;
+  color: #f48771;
+}
+
+.btn-stop:hover {
+  background: #6d2424;
+}
+
+.mcp-error {
+  margin-top: 0.5rem;
+  font-size: 0.7rem;
+  color: #f48771;
+}
+</style>
