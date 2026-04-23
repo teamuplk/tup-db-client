@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useConnectionStore } from '../stores/connection'
 import QueryHistory from './QueryHistory.vue'
 
@@ -10,6 +10,11 @@ const columns = ref<string[]>([])
 const affectedRows = ref(0)
 const loading = ref(false)
 const error = ref('')
+const resultsViewport = ref<HTMLDivElement | null>(null)
+const rowHeight = 32
+const overscanRows = 10
+const scrollTop = ref(0)
+const viewportHeight = ref(0)
 
 onMounted(async () => {
   if (connectionStore.activeConnection?.config.id) {
@@ -25,6 +30,33 @@ watch(() => connectionStore.activeConnection, async (newVal) => {
 
 const hasResults = computed(() => results.value.length > 0 || affectedRows.value > 0)
 const hasActive = computed(() => connectionStore.hasActiveConnection)
+const visibleRowCount = computed(() => {
+  const estimatedRows = Math.ceil(viewportHeight.value / rowHeight)
+  return Math.max(estimatedRows + overscanRows * 2, 40)
+})
+const startIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / rowHeight) - overscanRows))
+const endIndex = computed(() => Math.min(results.value.length, startIndex.value + visibleRowCount.value))
+const visibleRows = computed(() => results.value.slice(startIndex.value, endIndex.value))
+const topSpacerHeight = computed(() => startIndex.value * rowHeight)
+const bottomSpacerHeight = computed(() => Math.max(0, (results.value.length - endIndex.value) * rowHeight))
+
+const updateViewportMetrics = () => {
+  if (!resultsViewport.value) return
+  viewportHeight.value = resultsViewport.value.clientHeight
+  scrollTop.value = resultsViewport.value.scrollTop
+}
+
+const handleResultsScroll = () => {
+  if (!resultsViewport.value) return
+  scrollTop.value = resultsViewport.value.scrollTop
+}
+
+const resetResultsScroll = async () => {
+  await nextTick()
+  if (!resultsViewport.value) return
+  resultsViewport.value.scrollTop = 0
+  updateViewportMetrics()
+}
 
 const executeQuery = async () => {
   if (!connectionStore.hasActiveConnection) {
@@ -52,6 +84,7 @@ const executeQuery = async () => {
     affectedRows.value = result.affectedRows
     
     await connectionStore.loadQueryHistory(connId)
+    await resetResultsScroll()
   } catch (e: any) {
     error.value = e.message
     results.value = []
@@ -87,6 +120,7 @@ const handleRunSql = async (selectedSql: string) => {
     columns.value = result.columns
     results.value = result.rows
     affectedRows.value = result.affectedRows
+    await resetResultsScroll()
   } catch (e: any) {
     error.value = e.message
     results.value = []
@@ -153,18 +187,29 @@ const downloadFile = (content: string, filename: string, type: string) => {
       <div v-if="error" class="error-message">{{ error }}</div>
       
       <div v-else-if="hasResults" class="results-table-container">
-        <table class="results-table">
+        <div class="results-summary">
+          Showing {{ visibleRows.length }} of {{ results.length }} rows
+        </div>
+        <div ref="resultsViewport" class="results-viewport" @scroll="handleResultsScroll">
+          <table class="results-table">
           <thead>
             <tr>
               <th v-for="col in columns" :key="col">{{ col }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, idx) in results" :key="idx">
+            <tr v-if="topSpacerHeight > 0" aria-hidden="true" class="spacer-row">
+              <td :colspan="columns.length" :style="{ height: `${topSpacerHeight}px` }"></td>
+            </tr>
+            <tr v-for="(row, idx) in visibleRows" :key="startIndex + idx">
               <td v-for="col in columns" :key="col">{{ row[col] }}</td>
             </tr>
+            <tr v-if="bottomSpacerHeight > 0" aria-hidden="true" class="spacer-row">
+              <td :colspan="columns.length" :style="{ height: `${bottomSpacerHeight}px` }"></td>
+            </tr>
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
       
       <div v-else class="empty-results">
@@ -200,6 +245,19 @@ const downloadFile = (content: string, filename: string, type: string) => {
 .results-panel {
   flex: 1;
   overflow: hidden;
+}
+
+.results-summary {
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid #3c3c3c;
+  color: #888;
+  font-size: 0.7rem;
+  background: #252526;
+}
+
+.results-viewport {
+  flex: 1;
+  overflow: auto;
 }
 
 .panel-header {
@@ -291,6 +349,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.8rem;
+  table-layout: fixed;
 }
 
 .results-table th, .results-table td {
@@ -308,6 +367,16 @@ const downloadFile = (content: string, filename: string, type: string) => {
   font-weight: 600;
   position: sticky;
   top: 0;
+}
+
+.results-table tr {
+  height: 32px;
+}
+
+.spacer-row td {
+  padding: 0;
+  border-bottom: none;
+  background: transparent;
 }
 
 .results-table tr:hover {
