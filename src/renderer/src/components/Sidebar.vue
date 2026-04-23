@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useConnectionStore } from '../stores/connection'
 
 const connectionStore = useConnectionStore()
@@ -13,6 +13,10 @@ const filteredDatabases = computed(() => {
   
   return connectionStore.databases.filter(db => {
     if (db.toLowerCase().includes(query)) return true
+    const dbTables = connectionStore.tablesByDb.get(db)
+    if (dbTables) {
+      return dbTables.some(table => table.name.toLowerCase().includes(query))
+    }
     if (db === connectionStore.currentDatabase) {
       return connectionStore.tables.some(table => table.name.toLowerCase().includes(query))
     }
@@ -21,10 +25,49 @@ const filteredDatabases = computed(() => {
 })
 
 const filteredTables = computed(() => (db: string) => {
-  if (!searchQuery.value) return connectionStore.tables
+  const dbTables = connectionStore.tablesByDb.get(db) || connectionStore.tables
+  if (!searchQuery.value) return dbTables
   const query = searchQuery.value.toLowerCase()
-  return connectionStore.tables.filter(table => table.name.toLowerCase().includes(query))
+  return dbTables.filter(table => table.name.toLowerCase().includes(query))
 })
+
+const loadTablesForDb = async (db: string) => {
+  if (!connectionStore.activeConnection?.config.id) return
+  const tbls = await window.api.mysql.tables(connectionStore.activeConnection.config.id, db)
+  connectionStore.tablesByDb.set(db, tbls)
+}
+
+onMounted(() => {
+  connectionStore.loadPinnedTables()
+})
+
+const loadPinnedTable = async (pinned: { tableName: string; databaseName: string; connectionId: string }) => {
+  const conn = connectionStore.connections.find(c => c.id === pinned.connectionId)
+  if (!conn) return
+  
+  if (connectionStore.activeConnection?.config.id !== pinned.connectionId) {
+    expandedDbs.value.clear()
+    expandedDbs.value.add(pinned.databaseName)
+    await connectionStore.connect(pinned.connectionId)
+  } else {
+    expandedDbs.value.clear()
+    expandedDbs.value.add(pinned.databaseName)
+  }
+  await connectionStore.selectDatabase(pinned.databaseName)
+  await connectionStore.loadTableData(pinned.tableName)
+}
+
+const togglePinTable = (tableName: string, databaseName: string, event: Event) => {
+  event.stopPropagation()
+  const connId = connectionStore.activeConnection?.config.id
+  if (!connId) return
+  
+  if (connectionStore.isPinned(tableName, databaseName, connId)) {
+    connectionStore.unpinTable(tableName, databaseName, connId)
+  } else {
+    connectionStore.pinTable(tableName, databaseName, connId)
+  }
+}
 
 const isDbExpanded = (db: string) => expandedDbs.value.has(db)
 
@@ -87,6 +130,30 @@ const disconnect = async () => {
       </div>
     </div>
 
+    <div v-if="connectionStore.hasActiveConnection && connectionStore.pinnedTables.length > 0" class="sidebar-section pinned-section">
+      <div class="section-header">
+        <span>📌 Pinned Tables</span>
+      </div>
+      <div class="pinned-list">
+        <div 
+          v-for="pinned in connectionStore.pinnedTables" 
+          :key="`${pinned.connectionId}.${pinned.databaseName}.${pinned.tableName}`"
+          class="pinned-item"
+          :class="{ active: connectionStore.selectedTable === pinned.tableName && connectionStore.currentDatabase === pinned.databaseName }"
+          @click="loadPinnedTable(pinned)"
+        >
+          <span class="pinned-icon">📋</span>
+          <span class="pinned-table-name">{{ pinned.tableName }}</span>
+          <span class="pinned-db-name">{{ pinned.databaseName }}</span>
+          <button 
+            class="unpin-btn" 
+            @click.stop="connectionStore.unpinTable(pinned.tableName, pinned.databaseName, pinned.connectionId)"
+            title="Unpin"
+          >📌</button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="connectionStore.hasActiveConnection" class="databases-section">
       <div class="section-header">
         <span>Databases</span>
@@ -122,6 +189,11 @@ const disconnect = async () => {
             >
               <span class="table-icon">{{ table.type === 'VIEW' ? '👁️' : '📋' }}</span>
               <span class="table-name">{{ table.name }}</span>
+              <button 
+                class="pin-btn" 
+                @click="togglePinTable(table.name, db, $event)"
+                :title="connectionStore.isPinned(table.name, db, connectionStore.activeConnection?.config.id || '') ? 'Unpin' : 'Pin'"
+              >{{ connectionStore.isPinned(table.name, db, connectionStore.activeConnection?.config.id || '') ? '📌' : '📍' }}</button>
             </div>
           </div>
         </div>
@@ -151,6 +223,67 @@ const disconnect = async () => {
 .connections-section {
   padding: 0.5rem;
   border-bottom: 1px solid #3c3c3c;
+}
+
+.pinned-section {
+  background: #2d2d2d;
+  border-bottom: 1px solid #3c3c3c;
+}
+
+.pinned-list {
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.pinned-item {
+  display: flex;
+  align-items: center;
+  padding: 0.3rem 0.5rem;
+  cursor: pointer;
+  border-radius: 3px;
+  gap: 0.3rem;
+}
+
+.pinned-item:hover {
+  background: #2a2d2e;
+}
+
+.pinned-item.active {
+  background: #37373d;
+}
+
+.pinned-icon {
+  font-size: 0.8rem;
+}
+
+.pinned-table-name {
+  flex: 1;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pinned-db-name {
+  font-size: 0.7rem;
+  color: #666;
+}
+
+.pin-btn, .unpin-btn {
+  opacity: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.8rem;
+  padding: 0 0.2rem;
+}
+
+.table-item:hover .pin-btn {
+  opacity: 1;
+}
+
+.pin-btn:hover, .unpin-btn:hover {
+  transform: scale(1.1);
 }
 
 .connections-section .connection-list {

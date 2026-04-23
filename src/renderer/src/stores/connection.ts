@@ -38,12 +38,19 @@ export interface TableColumn {
   Extra?: string
 }
 
+export interface PinnedTable {
+  tableName: string
+  databaseName: string
+  connectionId: string
+}
+
 export const useConnectionStore = defineStore('connection', () => {
   const connections = ref<ConnectionConfig[]>([])
   const activeConnection = ref<ConnectionState | null>(null)
   const currentDatabase = ref<string>('')
   const databases = ref<string[]>([])
   const tables = ref<{ name: string; type: string }[]>([])
+  const tablesByDb = ref<Map<string, { name: string; type: string }[]>>(new Map())
   const selectedTable = ref<string | null>(null)
   const tableData = ref<{ columns: string[]; rows: any[] }>({ columns: [], rows: [] })
   const tablePage = ref(0)
@@ -52,9 +59,60 @@ export const useConnectionStore = defineStore('connection', () => {
   const queryHistory = ref<{ id: number; connectionId: string; database: string; sql: string; executedAt: string }[]>([])
   const filters = ref<Filter[]>([])
   const loading = ref(false)
-  const showConnectionModal = ref(false)
   const tableMetadata = ref<TableColumn[]>([])
   const tablePrimaryKey = ref<string | null>(null)
+  const pinnedTables = ref<PinnedTable[]>([])
+  const storageKey = 'tup-db-pinned-tables'
+
+  function loadPinnedTables() {
+    try {
+      const stored = localStorage.getItem(storageKey)
+      if (stored) {
+        pinnedTables.value = JSON.parse(stored)
+      }
+    } catch (e) {
+      console.error('Failed to load pinned tables:', e)
+    }
+  }
+
+  function savePinnedTables() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(pinnedTables.value))
+    } catch (e) {
+      console.error('Failed to save pinned tables:', e)
+    }
+  }
+
+  function pinTable(tableName: string, databaseName: string, connectionId: string) {
+    const exists = pinnedTables.value.some(
+      p => p.tableName === tableName && p.databaseName === databaseName && p.connectionId === connectionId
+    )
+    if (!exists) {
+      pinnedTables.value.push({ tableName, databaseName, connectionId })
+      savePinnedTables()
+    }
+  }
+
+  function unpinTable(tableName: string, databaseName: string, connectionId: string) {
+    pinnedTables.value = pinnedTables.value.filter(
+      p => !(p.tableName === tableName && p.databaseName === databaseName && p.connectionId === connectionId)
+    )
+    savePinnedTables()
+  }
+
+  function isPinned(tableName: string, databaseName: string, connectionId: string): boolean {
+    return pinnedTables.value.some(
+      p => p.tableName === tableName && p.databaseName === databaseName && p.connectionId === connectionId
+    )
+  }
+
+  function cleanPinnedTables() {
+    pinnedTables.value = pinnedTables.value.filter(p => {
+      const conn = connections.value.find(c => c.id === p.connectionId)
+      return !!conn
+    })
+    savePinnedTables()
+  }
 
   const hasActiveConnection = computed(() => !!activeConnection.value?.connected)
 
@@ -127,13 +185,24 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   async function selectDatabase(db: string) {
+    if (!activeConnection.value?.config.id) {
+      currentDatabase.value = db
+      selectedTable.value = null
+      tableData.value = { columns: [], rows: [] }
+      filters.value = []
+      return
+    }
+    if (tablesByDb.value.has(db)) {
+      tables.value = tablesByDb.value.get(db)!
+    } else {
+      const tbls = await window.api.mysql.tables(activeConnection.value.config.id, db)
+      tablesByDb.value.set(db, tbls)
+      tables.value = tbls
+    }
     currentDatabase.value = db
     selectedTable.value = null
     tableData.value = { columns: [], rows: [] }
     filters.value = []
-    if (!activeConnection.value?.config.id) return
-    const tbls = await window.api.mysql.tables(activeConnection.value.config.id, db)
-    tables.value = tbls
   }
 
   async function loadTableData(tableName: string, clearFilters: boolean = true) {
@@ -221,6 +290,8 @@ export const useConnectionStore = defineStore('connection', () => {
     databases.value = []
     tables.value = []
     currentDatabase.value = ''
+    pinnedTables.value = []
+    savePinnedTables()
   }
 
   function addFilter(filter: Filter) {
@@ -321,15 +392,16 @@ export const useConnectionStore = defineStore('connection', () => {
     currentDatabase,
     databases,
     tables,
+    tablesByDb,
     selectedTable,
     tableData,
     hasMoreRows,
     queryHistory,
     filters,
     loading,
-    showConnectionModal,
     tableMetadata,
     tablePrimaryKey,
+    pinnedTables,
     hasActiveConnection,
     loadConnections,
     saveConnection,
@@ -353,7 +425,12 @@ export const useConnectionStore = defineStore('connection', () => {
     clearFilters,
     buildFilteredQuery,
     loadTableMetadata,
-    deleteRecord
+    deleteRecord,
+    loadPinnedTables,
+    pinTable,
+    unpinTable,
+    isPinned,
+    cleanPinnedTables
   }
 })
 
