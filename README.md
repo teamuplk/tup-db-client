@@ -2,6 +2,8 @@
 
 A modern, cross-platform desktop database client for MySQL and SQLite with built-in MCP server support.
 
+This application was mainly built for internal organisation use, allowing our AI agents to connect and explore the databases across our full stack of applications.
+
 ## Features
 
 ### Multi-Database Support
