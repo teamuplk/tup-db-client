@@ -1,4 +1,5 @@
 import { createServer, Server, IncomingMessage, ServerResponse } from 'http'
+import { randomBytes } from 'crypto'
 import { parse } from 'url'
 import log from 'electron-log'
 import { ConnectionManager } from './connection-manager'
@@ -25,19 +26,26 @@ export class McpServer {
   private server: Server | null = null
   private port: number = 3456
   private running: boolean = false
+  private authToken: string = ''
   private connectionManager: ConnectionManager
 
   constructor(connectionManager: ConnectionManager) {
     this.connectionManager = connectionManager
   }
 
-  start(port: number = 3456): { success: boolean; port?: number; error?: string } {
+  start(port: number = 3456): { success: boolean; port?: number; token?: string; error?: string } {
     if (this.running) {
       return { success: false, error: 'MCP server already running' }
     }
 
     this.port = port
+    this.authToken = randomBytes(32).toString('hex')
     this.server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+      if (!this.isAuthorized(req)) {
+        this.rejectUnauthorized(res)
+        return
+      }
+
       const parsedUrl = parse(req.url || '', true)
       const pathname = parsedUrl.pathname || '/'
       
@@ -82,11 +90,11 @@ export class McpServer {
     })
 
     try {
-      this.server.listen(this.port, () => {
+      this.server.listen(this.port, '127.0.0.1', () => {
         log.info(`MCP server started on port ${this.port}`)
         this.running = true
       })
-      return { success: true, port: this.port }
+      return { success: true, port: this.port, token: this.authToken }
     } catch (err: any) {
       return { success: false, error: err.message }
     }
@@ -97,6 +105,7 @@ export class McpServer {
       this.server.close()
       this.server = null
       this.running = false
+      this.authToken = ''
       log.info('MCP server stopped')
     }
     return { success: true }
@@ -106,8 +115,39 @@ export class McpServer {
     return this.running
   }
 
+  getStatus(): { running: boolean; port?: number; token?: string } {
+    return {
+      running: this.running,
+      port: this.running ? this.port : undefined,
+      token: this.running ? this.authToken : undefined
+    }
+  }
+
   getPort(): number {
     return this.port
+  }
+
+  private isAuthorized(req: IncomingMessage): boolean {
+    if (!this.authToken) {
+      return false
+    }
+
+    const headerToken = req.headers['x-mcp-token']
+    const authorization = req.headers.authorization
+
+    const providedToken = Array.isArray(headerToken)
+      ? headerToken[0]
+      : headerToken || (authorization?.startsWith('Bearer ') ? authorization.slice(7) : '')
+
+    return providedToken === this.authToken
+  }
+
+  private rejectUnauthorized(res: ServerResponse): void {
+    res.writeHead(401, {
+      'Content-Type': 'application/json',
+      'WWW-Authenticate': 'Bearer'
+    })
+    res.end(JSON.stringify({ error: 'Unauthorized' }))
   }
 
   private async handleRequest(request: JsonRpcRequest): Promise<JsonRpcResponse> {

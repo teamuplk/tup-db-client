@@ -454,7 +454,7 @@ declare global {
       mcp: {
         start: (port?: number) => Promise<{ success: boolean; port?: number; error?: string }>
         stop: () => Promise<{ success: boolean }>
-        status: () => Promise<boolean>
+        status: () => Promise<{ running: boolean; port?: number; token?: string }>
       }
       history: {
         add: (connectionId: string, database: string, sql: string) => Promise<void>

@@ -165,7 +165,7 @@ function setupIpc(): void {
   })
 
   ipcMain.handle('mcp:status', async () => {
-    return mcpServer?.isRunning()
+    return mcpServer?.getStatus()
   })
 }
 

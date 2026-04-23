@@ -13,6 +13,11 @@ const toggleMcp = async () => {
     await mcpStore.start(portInput.value)
   }
 }
+
+const copyToken = async () => {
+  if (!mcpStore.token) return
+  await navigator.clipboard.writeText(mcpStore.token)
+}
 </script>
 
 <template>
@@ -34,6 +39,14 @@ const toggleMcp = async () => {
           min="1024" 
           max="65535"
         />
+      </div>
+      <div v-if="mcpStore.token" class="token-block">
+        <label>Auth Token</label>
+        <div class="token-row">
+          <input :value="mcpStore.token" readonly />
+          <button class="btn-copy" @click="copyToken">Copy</button>
+        </div>
+        <div class="token-help">Send this as X-MCP-Token or Bearer token.</div>
       </div>
       <button 
         class="btn" 
@@ -74,7 +87,7 @@ const toggleMcp = async () => {
   border: 1px solid #3c3c3c;
   border-radius: 4px;
   padding: 0.75rem;
-  min-width: 180px;
+  min-width: 320px;
   z-index: 100;
 }
 
@@ -102,6 +115,53 @@ const toggleMcp = async () => {
 
 .setting-row input:disabled {
   color: #666;
+}
+
+.token-block {
+  margin-bottom: 0.75rem;
+}
+
+.token-block label {
+  display: block;
+  font-size: 0.75rem;
+  color: #ccc;
+  margin-bottom: 0.35rem;
+}
+
+.token-row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.token-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem;
+  background: #1e1e1e;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  color: #d4d4d4;
+  font-size: 0.75rem;
+}
+
+.btn-copy {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  background: #2d2d2d;
+  color: #d4d4d4;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.btn-copy:hover {
+  background: #37373d;
+}
+
+.token-help {
+  margin-top: 0.35rem;
+  font-size: 0.65rem;
+  color: #888;
 }
 
 .btn {
