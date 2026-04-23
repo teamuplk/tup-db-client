@@ -23,10 +23,11 @@ Note: We are not actively accepting contributions at the moment. That said, if y
 - Use TypeScript for all new code
 - Follow existing code conventions
 - Run `npm run build` before submitting
+- Make sure to add/update tests
 
 ## Pull Request Process
 
 1. Update documentation if needed
-2. Ensure tests pass (if any)
+2. Ensure tests pass
 3. Update version if applicable
 4. Submit a clear description of changes

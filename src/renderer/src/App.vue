@@ -37,7 +37,7 @@ const toggleSection = (section: 'table' | 'query') => {
   <div class="app-container">
     <header class="app-header">
       <div class="header-left">
-        <h1>MySQL Manager</h1>
+        <h1>Database Manager</h1>
       </div>
       <div class="header-right">
         <button class="btn btn-icon" title="Settings" @click="showSettingsModal = true">⚙</button>
