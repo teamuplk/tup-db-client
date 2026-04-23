@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid'
 import initSqlJs, { Database } from 'sql.js'
 import mysql, { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise'
 import log from 'electron-log'
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 
@@ -28,6 +28,7 @@ export class ConnectionManager {
   private localDb: Database | null = null
   private dbPath: string
   private initialized: Promise<void>
+  private readonly passwordPrefix = 'enc:v1:'
 
   constructor() {
     this.dbPath = join(app.getPath('userData'), 'connections.db')
@@ -66,6 +67,7 @@ export class ConnectionManager {
         executed_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `)
+    this.migrateStoredPasswords()
     this.saveToFile()
   }
 
@@ -84,9 +86,10 @@ export class ConnectionManager {
   async saveConnection(config: MySQLConnectionConfig): Promise<MySQLConnectionConfig> {
     await this.ensureInitialized()
     const id = config.id || uuidv4()
+    const storedPassword = this.encodePassword(config.password)
     this.localDb!.run(
       `INSERT OR REPLACE INTO connections (id, name, host, port, user, password, database, ssl) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, config.name, config.host, config.port, config.user, config.password, config.database || null, config.ssl ? 1 : 0]
+      [id, config.name, config.host, config.port, config.user, storedPassword, config.database || null, config.ssl ? 1 : 0]
     )
     this.saveToFile()
     return { ...config, id }
@@ -94,6 +97,7 @@ export class ConnectionManager {
 
   listConnections(): MySQLConnectionConfig[] {
     if (!this.localDb) return []
+    this.migrateStoredPasswords()
     const results = this.localDb.exec('SELECT * FROM connections')
     if (results.length === 0) return []
     
@@ -107,7 +111,7 @@ export class ConnectionManager {
         host: obj.host,
         port: obj.port,
         user: obj.user,
-        password: obj.password,
+        password: '',
         database: obj.database,
         ssl: obj.ssl === 1
       }
@@ -160,7 +164,7 @@ export class ConnectionManager {
       host: obj.host,
       port: obj.port,
       user: obj.user,
-      password: obj.password,
+      password: this.decodePassword(String(obj.password || '')),
       database: obj.database,
       ssl: obj.ssl === 1
     }
@@ -324,5 +328,59 @@ export class ConnectionManager {
     }
     this.connections.clear()
     log.info('All connections disconnected')
+  }
+
+  private encodePassword(password: string): string {
+    if (!password) return ''
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw new Error('Secure credential storage is unavailable on this system')
+    }
+
+    const encrypted = safeStorage.encryptString(password)
+    return `${this.passwordPrefix}${encrypted.toString('base64')}`
+  }
+
+  private decodePassword(storedPassword: string): string {
+    if (!storedPassword) return ''
+    if (!storedPassword.startsWith(this.passwordPrefix)) {
+      return storedPassword
+    }
+
+    const encoded = storedPassword.slice(this.passwordPrefix.length)
+    const encrypted = Buffer.from(encoded, 'base64')
+    return safeStorage.decryptString(encrypted)
+  }
+
+  private migrateStoredPasswords(): void {
+    if (!this.localDb || !safeStorage.isEncryptionAvailable()) {
+      if (this.localDb) {
+        log.warn('Secure credential storage is unavailable; existing passwords were not migrated')
+      }
+      return
+    }
+
+    const results = this.localDb.exec('SELECT id, password FROM connections')
+    if (results.length === 0 || results[0].values.length === 0) return
+
+    const columns = results[0].columns
+    const idIndex = columns.indexOf('id')
+    const passwordIndex = columns.indexOf('password')
+    let updated = false
+
+    for (const row of results[0].values) {
+      const id = String(row[idIndex])
+      const storedPassword = String(row[passwordIndex] || '')
+      if (!storedPassword || storedPassword.startsWith(this.passwordPrefix)) {
+        continue
+      }
+
+      const encryptedPassword = this.encodePassword(storedPassword)
+      this.localDb.run('UPDATE connections SET password = ? WHERE id = ?', [encryptedPassword, id])
+      updated = true
+    }
+
+    if (updated) {
+      this.saveToFile()
+    }
   }
 }

@@ -17,7 +17,7 @@ interface ConnectionState {
   connected: boolean
 }
 
-export type FilterOperator = '=' | '!=' | '>' | '<' | '>=' | '<=' | 'LIKE' | 'NOT LIKE' | 'IN' | 'IS NULL' | 'BETWEEN'
+export type FilterOperator = '=' | '!=' | '>' | '<' | '>=' | '<=' | 'LIKE' | 'NOT LIKE' | 'IN' | 'IS NULL' | 'IS NOT NULL' | 'BETWEEN'
 export type FilterLogic = 'AND' | 'OR'
 
 export interface Filter {

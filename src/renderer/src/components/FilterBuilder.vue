@@ -4,7 +4,7 @@ import { useConnectionStore } from '../stores/connection'
 
 const connectionStore = useConnectionStore()
 
-export type FilterOperator = '=' | '!=' | '>' | '<' | '>=' | '<=' | 'LIKE' | 'NOT LIKE' | 'IN' | 'IS NULL' | 'BETWEEN'
+export type FilterOperator = '=' | '!=' | '>' | '<' | '>=' | '<=' | 'LIKE' | 'NOT LIKE' | 'IN' | 'IS NULL' | 'IS NOT NULL' | 'BETWEEN'
 export type FilterLogic = 'AND' | 'OR'
 
 export interface Filter {
@@ -42,6 +42,7 @@ const operatorOptions: { value: FilterOperator; label: string }[] = [
   { value: 'NOT LIKE', label: 'NOT LIKE' },
   { value: 'IN', label: 'IN' },
   { value: 'IS NULL', label: 'IS NULL' },
+  { value: 'IS NOT NULL', label: 'IS NOT NULL' },
   { value: 'BETWEEN', label: 'BETWEEN' }
 ]
 

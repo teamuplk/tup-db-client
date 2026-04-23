@@ -25,11 +25,13 @@ const form = ref({
 const testing = ref(false)
 const testResult = ref<{ success: boolean; error?: string } | null>(null)
 const saving = ref(false)
+const saveError = ref('')
 
 watch(() => props.show, (visible) => {
   if (visible) {
     form.value = { name: '', host: 'localhost', port: 3306, user: 'root', password: '', database: '', ssl: false }
     testResult.value = null
+    saveError.value = ''
   }
 })
 
@@ -46,9 +48,12 @@ const testConnection = async () => {
 const saveConnection = async () => {
   if (!form.value.name) return
   saving.value = true
+  saveError.value = ''
   try {
     await connectionStore.saveConnection({ ...form.value })
     emit('update:show', false)
+  } catch (error: any) {
+    saveError.value = error?.message || 'Failed to save connection'
   } finally {
     saving.value = false
   }
@@ -102,6 +107,10 @@ const close = () => {
 
         <div v-if="testResult" class="test-result" :class="{ success: testResult.success, error: !testResult.success }">
           {{ testResult.success ? '✓ Connection successful' : `✗ ${testResult.error}` }}
+        </div>
+
+        <div v-if="saveError" class="test-result error">
+          ✗ {{ saveError }}
         </div>
       </div>
       <div class="modal-footer">
