@@ -6,7 +6,10 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "package": "electron-vite build && electron-builder"
+    "package": "electron-vite build && electron-builder",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "electron-rebuild": "^3.2.9",
@@ -17,15 +20,20 @@
     "vue": "^3.5.32"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/vue": "^8.1.0",
     "@types/node": "^25.6.0",
     "@types/uuid": "^10.0.0",
     "@vitejs/plugin-vue": "^6.0.6",
+    "@vue/test-utils": "^2.4.6",
     "electron": "^41.2.1",
     "electron-builder": "^26.8.1",
     "electron-log": "^5.4.3",
     "electron-vite": "^5.0.0",
+    "happy-dom": "^20.9.0",
     "typescript": "^6.0.2",
     "vite": "^7.3.2",
+    "vitest": "^4.1.5",
     "vue-tsc": "^3.2.6"
   },
   "build": {
