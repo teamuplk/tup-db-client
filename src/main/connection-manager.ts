@@ -332,12 +332,13 @@ export class ConnectionManager {
 
   private encodePassword(password: string): string {
     if (!password) return ''
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error('Secure credential storage is unavailable on this system')
+    if (safeStorage.isEncryptionAvailable()) {
+      const encrypted = safeStorage.encryptString(password)
+      return `${this.passwordPrefix}${encrypted.toString('base64')}`
     }
 
-    const encrypted = safeStorage.encryptString(password)
-    return `${this.passwordPrefix}${encrypted.toString('base64')}`
+    log.warn('Secure credential storage is unavailable on this system; storing password in plaintext')
+    return password
   }
 
   private decodePassword(storedPassword: string): string {
