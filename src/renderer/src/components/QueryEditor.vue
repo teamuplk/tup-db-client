@@ -230,8 +230,8 @@ const downloadFile = (content: string, filename: string, type: string) => {
 }
 
 .editor-panel, .results-panel {
-  background: #252526;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 4px;
   display: flex;
   flex-direction: column;
@@ -249,10 +249,10 @@ const downloadFile = (content: string, filename: string, type: string) => {
 
 .results-summary {
   padding: 0.35rem 0.75rem;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
   color: #888;
   font-size: 0.7rem;
-  background: #252526;
+  background: var(--tup-bg-panel);
 }
 
 .results-viewport {
@@ -265,8 +265,8 @@ const downloadFile = (content: string, filename: string, type: string) => {
   justify-content: space-between;
   align-items: center;
   padding: 0.5rem 0.75rem;
-  background: #2d2d2d;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--tup-bg-raised);
+  border-bottom: 1px solid var(--tup-border-strong);
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -286,12 +286,12 @@ const downloadFile = (content: string, filename: string, type: string) => {
 }
 
 .btn-run {
-  background: #0e639c;
+  background: var(--tup-accent);
   color: white;
 }
 
 .btn-run:hover:not(:disabled) {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .btn-run:disabled {
@@ -301,7 +301,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
 }
 
 .btn-sm {
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   color: #ccc;
 }
 
@@ -316,7 +316,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
 
 .sql-input {
   flex: 1;
-  background: #1e1e1e;
+  background: var(--tup-bg);
   color: #d4d4d4;
   border: none;
   padding: 0.75rem;
@@ -336,7 +336,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
 .error-message {
   padding: 0.75rem;
   background: #3c1f1f;
-  color: #f48771;
+  color: var(--tup-danger);
   font-size: 0.85rem;
 }
 
@@ -355,7 +355,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
 .results-table th, .results-table td {
   padding: 0.4rem 0.6rem;
   text-align: left;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
   white-space: nowrap;
   max-width: 300px;
   overflow: hidden;
@@ -363,7 +363,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
 }
 
 .results-table th {
-  background: #2d2d2d;
+  background: var(--tup-bg-raised);
   font-weight: 600;
   position: sticky;
   top: 0;
@@ -380,7 +380,7 @@ const downloadFile = (content: string, filename: string, type: string) => {
 }
 
 .results-table tr:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .empty-results {

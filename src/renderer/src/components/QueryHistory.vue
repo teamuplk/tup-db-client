@@ -61,8 +61,8 @@ const deleteItem = (id: number, event: Event) => {
 
 <style scoped>
 .query-history {
-  background: #252526;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 4px;
   display: flex;
   flex-direction: column;
@@ -74,8 +74,8 @@ const deleteItem = (id: number, event: Event) => {
   justify-content: space-between;
   align-items: center;
   padding: 0.5rem 0.75rem;
-  background: #2d2d2d;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--tup-bg-raised);
+  border-bottom: 1px solid var(--tup-border-strong);
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -85,7 +85,7 @@ const deleteItem = (id: number, event: Event) => {
   background: #5a1d1d;
   border: none;
   border-radius: 3px;
-  color: #f48771;
+  color: var(--tup-danger);
   font-size: 0.7rem;
   cursor: pointer;
 }
@@ -101,7 +101,7 @@ const deleteItem = (id: number, event: Event) => {
 
 .history-item {
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -109,7 +109,7 @@ const deleteItem = (id: number, event: Event) => {
 }
 
 .history-item:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .history-item:hover .history-actions {
@@ -141,7 +141,7 @@ const deleteItem = (id: number, event: Event) => {
 
 .btn-run-item {
   padding: 0.2rem 0.4rem;
-  background: #0e639c;
+  background: var(--tup-accent);
   border: none;
   border-radius: 3px;
   color: white;
@@ -150,7 +150,7 @@ const deleteItem = (id: number, event: Event) => {
 }
 
 .btn-run-item:hover {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .btn-delete-item {
@@ -158,7 +158,7 @@ const deleteItem = (id: number, event: Event) => {
   background: #5a1d1d;
   border: none;
   border-radius: 3px;
-  color: #f48771;
+  color: var(--tup-danger);
   font-size: 0.65rem;
   cursor: pointer;
 }

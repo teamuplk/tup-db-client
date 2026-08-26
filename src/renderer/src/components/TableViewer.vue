@@ -189,8 +189,8 @@ function handleDelete(rowIndex: number) {
               <span v-else class="cell-value">{{ row[col] === null ? 'NULL' : row[col] }}</span>
             </td>
             <td class="actions-cell">
-              <button class="btn-icon" title="Edit" @click.stop="openSidePanel('edit', row)">✏️</button>
-              <button class="btn-icon btn-delete" title="Delete" @click.stop="handleDelete(idx)">🗑️</button>
+              <button class="btn-icon" title="Edit" @click.stop="openSidePanel('edit', row)">✎</button>
+              <button class="btn-icon btn-delete" title="Delete" @click.stop="handleDelete(idx)">✕</button>
             </td>
           </tr>
         </tbody>
@@ -209,8 +209,8 @@ function handleDelete(rowIndex: number) {
 
 <style scoped>
 .table-viewer {
-  background: #252526;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 4px;
   display: flex;
   flex-direction: column;
@@ -224,8 +224,8 @@ function handleDelete(rowIndex: number) {
   justify-content: space-between;
   align-items: center;
   padding: 0.5rem 0.75rem;
-  background: #2d2d2d;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--tup-bg-raised);
+  border-bottom: 1px solid var(--tup-border-strong);
   font-size: 0.8rem;
   font-weight: 600;
 }
@@ -238,7 +238,7 @@ function handleDelete(rowIndex: number) {
 
 .btn-add {
   padding: 0.25rem 0.5rem;
-  background: #0e639c;
+  background: var(--tup-accent);
   border: none;
   border-radius: 3px;
   color: white;
@@ -247,7 +247,7 @@ function handleDelete(rowIndex: number) {
 }
 
 .btn-add:hover {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .row-count {
@@ -258,7 +258,7 @@ function handleDelete(rowIndex: number) {
 
 .btn-load-more {
   padding: 0.25rem 0.5rem;
-  background: #0e639c;
+  background: var(--tup-accent);
   border: none;
   border-radius: 3px;
   color: white;
@@ -267,7 +267,7 @@ function handleDelete(rowIndex: number) {
 }
 
 .btn-load-more:hover {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .table-container {
@@ -284,7 +284,7 @@ function handleDelete(rowIndex: number) {
 .data-table th, .data-table td {
   padding: 0.4rem 0.6rem;
   text-align: left;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
   white-space: nowrap;
   max-width: 300px;
   overflow: hidden;
@@ -292,14 +292,14 @@ function handleDelete(rowIndex: number) {
 }
 
 .data-table th {
-  background: #2d2d2d;
+  background: var(--tup-bg-raised);
   font-weight: 600;
   position: sticky;
   top: 0;
 }
 
 .data-table tr:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .data-table td {
@@ -307,7 +307,7 @@ function handleDelete(rowIndex: number) {
 }
 
 .data-table td:hover {
-  background: #37373d;
+  background: #262626;
 }
 
 .cell-value {
@@ -317,8 +317,8 @@ function handleDelete(rowIndex: number) {
 .inline-input {
   width: 100%;
   padding: 0.2rem;
-  background: #1e1e1e;
-  border: 1px solid #0e639c;
+  background: var(--tup-bg);
+  border: 1px solid var(--tup-accent);
   border-radius: 2px;
   color: white;
   font-size: 0.8rem;
