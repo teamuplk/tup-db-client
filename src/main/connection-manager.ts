@@ -1,25 +1,30 @@
 import { v4 as uuidv4 } from 'uuid'
 import initSqlJs, { Database } from 'sql.js'
-import mysql, { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise'
+import mysql, { Pool as MysqlPool, RowDataPacket } from 'mysql2/promise'
+import { Pool as PgPool } from 'pg'
 import log from 'electron-log'
 import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 
-export interface MySQLConnectionConfig {
+export type DatabaseType = 'mysql' | 'postgresql'
+
+export interface DbConnectionConfig {
   id?: string
   name: string
+  type?: DatabaseType
   host: string
   port: number
   user: string
   password: string
   database?: string
+  schema?: string
   ssl?: boolean
 }
 
 interface Connection {
-  config: MySQLConnectionConfig
-  pool: Pool | null
+  config: DbConnectionConfig
+  pool: MysqlPool | PgPool | null
   connected: boolean
 }
 
@@ -49,11 +54,13 @@ export class ConnectionManager {
       CREATE TABLE IF NOT EXISTS connections (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'mysql',
         host TEXT NOT NULL,
         port INTEGER NOT NULL,
         user TEXT NOT NULL,
         password TEXT NOT NULL,
         database TEXT,
+        schema TEXT,
         ssl INTEGER DEFAULT 0
       )
     `)
@@ -67,8 +74,22 @@ export class ConnectionManager {
         executed_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `)
+    this.ensureConnectionSchema()
     this.migrateStoredPasswords()
     this.saveToFile()
+  }
+
+  private ensureConnectionSchema(): void {
+    const res = this.localDb!.exec('PRAGMA table_info(connections)')
+    if (!res.length) return
+
+    const columns = res[0].values.map((row: any[]) => String(row[1]))
+    if (!columns.includes('type')) {
+      this.localDb!.run(`ALTER TABLE connections ADD COLUMN type TEXT NOT NULL DEFAULT 'mysql'`)
+    }
+    if (!columns.includes('schema')) {
+      this.localDb!.run('ALTER TABLE connections ADD COLUMN schema TEXT')
+    }
   }
 
   private saveToFile(): void {
@@ -83,19 +104,48 @@ export class ConnectionManager {
     await this.initialized
   }
 
-  async saveConnection(config: MySQLConnectionConfig): Promise<MySQLConnectionConfig> {
-    await this.ensureInitialized()
-    const id = config.id || uuidv4()
-    const storedPassword = this.encodePassword(config.password)
-    this.localDb!.run(
-      `INSERT OR REPLACE INTO connections (id, name, host, port, user, password, database, ssl) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, config.name, config.host, config.port, config.user, storedPassword, config.database || null, config.ssl ? 1 : 0]
-    )
-    this.saveToFile()
-    return { ...config, id }
+  private async createPool(config: DbConnectionConfig): Promise<MysqlPool | PgPool> {
+    if ((config.type || 'mysql') === 'postgresql') {
+      return new PgPool({
+        host: config.host,
+        port: config.port,
+        user: config.user,
+        password: config.password,
+        database: config.database || undefined,
+        max: 5,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+        options: config.schema ? `-c search_path=${config.schema}` : undefined,
+        ssl: config.ssl ? { rejectUnauthorized: true } : undefined
+      })
+    }
+
+    return mysql.createPool({
+      host: config.host,
+      port: config.port,
+      user: config.user,
+      password: config.password,
+      database: config.database,
+      ssl: config.ssl ? { rejectUnauthorized: true } : undefined,
+      waitForConnections: true,
+      connectionLimit: 5
+    })
   }
 
-  listConnections(): MySQLConnectionConfig[] {
+  async saveConnection(config: DbConnectionConfig): Promise<DbConnectionConfig> {
+    await this.ensureInitialized()
+    const id = config.id || uuidv4()
+    const type = config.type || 'mysql'
+    const storedPassword = this.encodePassword(config.password)
+    this.localDb!.run(
+      `INSERT OR REPLACE INTO connections (id, name, type, host, port, user, password, database, schema, ssl) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, config.name, type, config.host, config.port, config.user, storedPassword, config.database || null, config.schema || null, config.ssl ? 1 : 0]
+    )
+    this.saveToFile()
+    return { ...config, id, type }
+  }
+
+  listConnections(): DbConnectionConfig[] {
     if (!this.localDb) return []
     this.migrateStoredPasswords()
     const results = this.localDb.exec('SELECT * FROM connections')
@@ -108,11 +158,13 @@ export class ConnectionManager {
       return {
         id: obj.id,
         name: obj.name,
+        type: obj.type || 'mysql',
         host: obj.host,
         port: obj.port,
         user: obj.user,
         password: '',
         database: obj.database,
+        schema: obj.schema || undefined,
         ssl: obj.ssl === 1
       }
     })
@@ -125,23 +177,15 @@ export class ConnectionManager {
     this.saveToFile()
   }
 
-  async testConnection(config: MySQLConnectionConfig): Promise<{ success: boolean; error?: string }> {
-    let pool: Pool | null = null
+  async testConnection(config: DbConnectionConfig): Promise<{ success: boolean; error?: string }> {
+    let pool: MysqlPool | PgPool | null = null
     try {
-      pool = mysql.createPool({
-        host: config.host,
-        port: config.port,
-        user: config.user,
-        password: config.password,
-        database: config.database,
-        ssl: config.ssl ? { rejectUnauthorized: true } : undefined,
-        connectTimeout: 5000
-      })
-      await pool.query('SELECT 1')
-      await pool.end()
+      pool = await this.createPool({ ...config, type: config.type || 'mysql' })
+      await (pool as any).query('SELECT 1')
+      await (pool as any).end()
       return { success: true }
     } catch (error: any) {
-      if (pool) await pool.end()
+      if (pool) await (pool as any).end()
       return { success: false, error: error.message }
     }
   }
@@ -158,32 +202,24 @@ export class ConnectionManager {
     const obj: any = {}
     columns.forEach((col, i) => { obj[col] = row[i] })
 
-    const config: MySQLConnectionConfig = {
+    const config: DbConnectionConfig = {
       id: obj.id,
       name: obj.name,
+      type: obj.type || 'mysql',
       host: obj.host,
       port: obj.port,
       user: obj.user,
       password: this.decodePassword(String(obj.password || '')),
       database: obj.database,
+      schema: obj.schema || undefined,
       ssl: obj.ssl === 1
     }
 
     try {
-      const pool = mysql.createPool({
-        host: config.host,
-        port: config.port,
-        user: config.user,
-        password: config.password,
-        database: config.database,
-        ssl: config.ssl ? { rejectUnauthorized: true } : undefined,
-        waitForConnections: true,
-        connectionLimit: 5
-      })
-
-      await pool.query('SELECT 1')
+      const pool = await this.createPool({ ...config, type: config.type || 'mysql' })
+      await (pool as any).query('SELECT 1')
       this.connections.set(id, { config, pool, connected: true })
-      log.info(`Connected to ${config.name}`)
+      log.info(`Connected to ${config.name} (${config.type || 'mysql'})`)
       return { success: true }
     } catch (error: any) {
       return { success: false, error: error.message }
@@ -202,7 +238,15 @@ export class ConnectionManager {
   async getDatabases(connectionId: string): Promise<string[]> {
     const conn = this.connections.get(connectionId)
     if (!conn?.connected) throw new Error('Not connected')
-    const [rows] = await conn.pool!.query<RowDataPacket[]>('SHOW DATABASES')
+
+    if (conn.config.type === 'postgresql') {
+      const result = await (conn.pool as PgPool).query<RowDataPacket[]>(
+        'SELECT datname AS database FROM pg_database WHERE datistemplate = false AND datallowconn = true ORDER BY datname'
+      )
+      return result.rows.map((r: any) => r.database)
+    }
+
+    const [rows] = await (conn.pool as MysqlPool).query<RowDataPacket[]>('SHOW DATABASES')
     return rows.map(r => r.Database)
   }
 
@@ -210,11 +254,24 @@ export class ConnectionManager {
     const conn = this.connections.get(connectionId)
     if (!conn?.connected) throw new Error('Not connected')
     
+    if (conn.config.type === 'postgresql') {
+      const schema = conn.config.schema || 'public'
+      const result = await (conn.pool as PgPool).query<RowDataPacket[]>(
+        `SELECT table_name AS name,
+                CASE WHEN table_type = 'VIEW' THEN 'VIEW' ELSE 'BASE TABLE' END AS type
+         FROM information_schema.tables
+         WHERE table_schema = $1 AND table_type IN ('BASE TABLE', 'VIEW')
+         ORDER BY table_name`,
+        [schema]
+      )
+      return result.rows.map((r: any) => ({ name: r.name, type: r.type }))
+    }
+
     if (database) {
-      await conn.pool!.query(`USE \`${database}\``)
+      await (conn.pool as MysqlPool).query(`USE \`${database}\``)
     }
     
-    const [rows] = await conn.pool!.query<RowDataPacket[]>(
+    const [rows] = await (conn.pool as MysqlPool).query<RowDataPacket[]>(
       'SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()'
     )
     return rows.map(r => ({ name: r.TABLE_NAME, type: r.TABLE_TYPE }))
@@ -224,11 +281,27 @@ export class ConnectionManager {
     const conn = this.connections.get(connectionId)
     if (!conn?.connected) throw new Error('Not connected')
 
-    if (database) {
-      await conn.pool!.query(`USE \`${database}\``)
+    if (conn.config.type === 'postgresql') {
+      const client = await (conn.pool as PgPool).connect()
+      try {
+        const schema = conn.config.schema || 'public'
+        await client.query(`SET search_path TO ${this.quotePgIdent(schema)}`)
+        const result = await client.query(sql)
+        const columns = result.fields ? result.fields.map(f => f.name) : []
+        if (columns.length > 0) {
+          return { columns, rows: result.rows, affectedRows: 0 }
+        }
+        return { columns: [], rows: [], affectedRows: result.rowCount ?? 0 }
+      } finally {
+        client.release()
+      }
     }
 
-    const [results, fields] = await conn.pool!.query(sql)
+    if (database) {
+      await (conn.pool as MysqlPool).query(`USE \`${database}\``)
+    }
+
+    const [results, fields] = await (conn.pool as MysqlPool).query(sql)
     
     if (!Array.isArray(results)) {
       return { columns: [], rows: [], affectedRows: (results as any).affectedRows || 0 }
@@ -243,12 +316,57 @@ export class ConnectionManager {
     const conn = this.connections.get(connectionId)
     if (!conn?.connected) throw new Error('Not connected')
 
-    if (database) {
-      await conn.pool!.query(`USE \`${database}\``)
+    if (conn.config.type === 'postgresql') {
+      const schema = conn.config.schema || 'public'
+      const client = await (conn.pool as PgPool).connect()
+      try {
+        const [colResult, pkResult] = await Promise.all([
+          client.query(
+            `SELECT column_name, data_type, udt_name, character_maximum_length, is_nullable, column_default
+             FROM information_schema.columns
+             WHERE table_schema = $1 AND table_name = $2
+             ORDER BY ordinal_position`,
+            [schema, table]
+          ),
+          client.query(
+            `SELECT kcu.column_name
+             FROM information_schema.table_constraints tc
+             JOIN information_schema.key_column_usage kcu
+               ON tc.constraint_name = kcu.constraint_name
+              AND tc.table_schema = kcu.table_schema
+             WHERE tc.constraint_type = 'PRIMARY KEY'
+               AND tc.table_schema = $1
+               AND tc.table_name = $2`,
+            [schema, table]
+          )
+        ])
+
+        const pkSet = new Set(pkResult.rows.map((r: any) => r.column_name))
+        return colResult.rows.map((c: any) => ({
+          Field: c.column_name,
+          Type: c.character_maximum_length
+            ? `${c.udt_name}(${c.character_maximum_length})`
+            : c.udt_name,
+          Null: c.is_nullable === 'YES' ? 'YES' : 'NO',
+          Key: pkSet.has(c.column_name) ? 'PRI' : '',
+          Default: c.column_default,
+          Extra: ''
+        }))
+      } finally {
+        client.release()
+      }
     }
 
-    const [rows] = await conn.pool!.query<RowDataPacket[]>(`DESCRIBE \`${table}\``)
+    if (database) {
+      await (conn.pool as MysqlPool).query(`USE \`${database}\``)
+    }
+
+    const [rows] = await (conn.pool as MysqlPool).query<RowDataPacket[]>(`DESCRIBE \`${table}\``)
     return rows
+  }
+
+  private quotePgIdent(value: string): string {
+    return `"${value.replace(/"/g, '""')}"`
   }
 
   closeAll(): void {
@@ -332,12 +450,13 @@ export class ConnectionManager {
 
   private encodePassword(password: string): string {
     if (!password) return ''
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error('Secure credential storage is unavailable on this system')
+    if (safeStorage.isEncryptionAvailable()) {
+      const encrypted = safeStorage.encryptString(password)
+      return `${this.passwordPrefix}${encrypted.toString('base64')}`
     }
 
-    const encrypted = safeStorage.encryptString(password)
-    return `${this.passwordPrefix}${encrypted.toString('base64')}`
+    log.warn('Secure credential storage is unavailable on this system; storing password in plaintext')
+    return password
   }
 
   private decodePassword(storedPassword: string): string {

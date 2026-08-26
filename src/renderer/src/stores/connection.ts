@@ -4,11 +4,13 @@ import { ref, computed } from 'vue'
 interface ConnectionConfig {
   id?: string
   name: string
+  type?: 'mysql' | 'postgresql'
   host: string
   port: number
   user: string
   password: string
   database?: string
+  schema?: string
   ssl?: boolean
 }
 
@@ -115,6 +117,15 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   const hasActiveConnection = computed(() => !!activeConnection.value?.connected)
+
+  const isPostgres = computed(() => activeConnection.value?.config.type === 'postgresql')
+
+  function quoteIdent(value: string): string {
+    if (isPostgres.value) {
+      return `"${String(value).replace(/"/g, '""')}"`
+    }
+    return `\`${String(value).replace(/`/g, '``')}\``
+  }
 
   async function loadConnections() {
     const list = await window.api.connection.list()
@@ -341,7 +352,7 @@ export const useConnectionStore = defineStore('connection', () => {
       const db = currentDatabase.value
 
       const pkVal = typeof pkValue === 'number' ? pkValue : `'${pkValue}'`
-      const sql = `DELETE FROM \`${table}\` WHERE \`${tablePrimaryKey.value}\` = ${pkVal}`
+      const sql = `DELETE FROM ${quoteIdent(table)} WHERE ${quoteIdent(tablePrimaryKey.value)} = ${pkVal}`
 
       await window.api.mysql.query(connId, db, sql)
       tableData.value.rows.splice(rowIndex, 1)
@@ -352,32 +363,32 @@ export const useConnectionStore = defineStore('connection', () => {
 
   function buildFilteredQuery(tableName: string, baseQuery?: string): string {
     if (filters.value.length === 0) {
-      return baseQuery || `SELECT * FROM \`${tableName}\``
+      return baseQuery || `SELECT * FROM ${quoteIdent(tableName)}`
     }
 
     const whereClauses = filters.value.map((filter, index) => {
       const prefix = index > 0 ? `${filter.logic} ` : ''
       
       if (filter.operator === 'IS NULL' || filter.operator === 'IS NOT NULL') {
-        return `${prefix}\`${filter.column}\` ${filter.operator}`
+        return `${prefix}${quoteIdent(filter.column)} ${filter.operator}`
       }
       
       if (filter.operator === 'BETWEEN' && filter.secondValue) {
-        return `${prefix}\`${filter.column}\` BETWEEN ${escapeValue(filter.value)} AND ${escapeValue(filter.secondValue)}`
+        return `${prefix}${quoteIdent(filter.column)} BETWEEN ${escapeValue(filter.value)} AND ${escapeValue(filter.secondValue)}`
       }
       
       if (filter.operator === 'IN') {
-        return `${prefix}\`${filter.column}\` IN (${filter.value})`
+        return `${prefix}${quoteIdent(filter.column)} IN (${filter.value})`
       }
       
-      return `${prefix}\`${filter.column}\` ${filter.operator} ${escapeValue(filter.value)}`
+      return `${prefix}${quoteIdent(filter.column)} ${filter.operator} ${escapeValue(filter.value)}`
     }).join(' ')
 
     if (baseQuery && baseQuery.toLowerCase().includes('where')) {
       return `${baseQuery} AND ${whereClauses}`
     }
     
-    return `SELECT * FROM \`${tableName}\` WHERE ${whereClauses}`
+    return `SELECT * FROM ${quoteIdent(tableName)} WHERE ${whereClauses}`
   }
 
   function escapeValue(value: string): string {
@@ -403,6 +414,8 @@ export const useConnectionStore = defineStore('connection', () => {
     tablePrimaryKey,
     pinnedTables,
     hasActiveConnection,
+    isPostgres,
+    quoteIdent,
     loadConnections,
     saveConnection,
     deleteConnection,

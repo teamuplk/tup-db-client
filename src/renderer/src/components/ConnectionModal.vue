@@ -14,13 +14,17 @@ const connectionStore = useConnectionStore()
 
 const form = ref({
   name: '',
+  type: 'mysql' as 'mysql' | 'postgresql',
   host: 'localhost',
   port: 3306,
   user: 'root',
   password: '',
   database: '',
+  schema: '',
   ssl: false
 })
+
+const defaultPorts = { mysql: 3306, postgresql: 5432 }
 
 const testing = ref(false)
 const testResult = ref<{ success: boolean; error?: string } | null>(null)
@@ -29,9 +33,15 @@ const saveError = ref('')
 
 watch(() => props.show, (visible) => {
   if (visible) {
-    form.value = { name: '', host: 'localhost', port: 3306, user: 'root', password: '', database: '', ssl: false }
+    form.value = { name: '', type: 'mysql', host: 'localhost', port: 3306, user: 'root', password: '', database: '', schema: '', ssl: false }
     testResult.value = null
     saveError.value = ''
+  }
+})
+
+watch(() => form.value.type, (type) => {
+  if (form.value.port === 3306 || form.value.port === 5432) {
+    form.value.port = defaultPorts[type]
   }
 })
 
@@ -76,6 +86,13 @@ const close = () => {
           <label>Connection Name</label>
           <input v-model="form.name" type="text" placeholder="My Database" />
         </div>
+        <div class="form-group">
+          <label>Database Type</label>
+          <select v-model="form.type" class="type-select">
+            <option value="mysql">MySQL</option>
+            <option value="postgresql">PostgreSQL</option>
+          </select>
+        </div>
         <div class="form-row">
           <div class="form-group">
             <label>Host</label>
@@ -97,8 +114,12 @@ const close = () => {
           </div>
         </div>
         <div class="form-group">
-          <label>Default Database (optional)</label>
+          <label>Default Database {{ form.type === 'postgresql' ? '' : '(optional)' }}</label>
           <input v-model="form.database" type="text" placeholder="database_name" />
+        </div>
+        <div v-if="form.type === 'postgresql'" class="form-group">
+          <label>Schema (optional)</label>
+          <input v-model="form.schema" type="text" placeholder="public" />
         </div>
         <div class="form-group checkbox">
           <input v-model="form.ssl" type="checkbox" id="ssl" />
@@ -188,7 +209,8 @@ const close = () => {
 
 .form-group input[type="text"],
 .form-group input[type="number"],
-.form-group input[type="password"] {
+.form-group input[type="password"],
+.form-group select {
   width: 100%;
   padding: 0.5rem;
   background: #1e1e1e;

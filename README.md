@@ -3,7 +3,7 @@
   <br />
   <h1 align="center">Tup DB Client</h1>
   <p align="center">
-    A modern, cross-platform desktop database client for MySQL and SQLite
+    A modern, cross-platform desktop database client for MySQL and PostgreSQL
     <br />
     with built-in MCP server support for AI integration
   </p>
@@ -28,7 +28,7 @@
 
 ## Overview
 
-Tup DB Client is a **cross-platform desktop database client** built with Electron, Vue 3, and TypeScript. It provides a modern, intuitive interface for managing MySQL and SQLite databases, with a unique built-in **Model Context Protocol (MCP) server** that exposes your database as a programmable API — perfect for AI integration and automation.
+Tup DB Client is a **cross-platform desktop database client** built with Electron, Vue 3, and TypeScript. It provides a modern, intuitive interface for managing MySQL and PostgreSQL databases, with a unique built-in **Model Context Protocol (MCP) server** that exposes your database as a programmable API — perfect for AI integration and automation.
 
 ### Why Tup DB Client?
 
@@ -44,8 +44,8 @@ Tup DB Client is a **cross-platform desktop database client** built with Electro
 
 | Capability | Description |
 |---|---|
-| **Multi-Database Support** | Connect to MySQL with connection pooling or work with SQLite locally |
-| **Secure Connections** | SSL/TLS support for MySQL; passwords encrypted with Electron safeStorage |
+| **Multi-Database Support** | Connect to MySQL or PostgreSQL with secure connection pooling |
+| **Secure Connections** | SSL/TLS support for MySQL and PostgreSQL; passwords encrypted with Electron safeStorage |
 | **Connection Profiles** | Save and manage multiple database connections |
 | **Query Editor** | Write and execute SQL queries with syntax-friendly editing |
 | **Results Viewer** | View query results in a sortable, filterable table |

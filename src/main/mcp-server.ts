@@ -52,7 +52,7 @@ export class McpServer {
       if (req.method === 'GET' && (pathname === '/' || pathname === '/mcp')) {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ 
-          name: 'MySQL Manager MCP', 
+          name: 'DB Manager MCP', 
           version: '1.0.0',
           status: 'running' 
         }))
@@ -182,7 +182,7 @@ export class McpServer {
             resources: {}
           },
           serverInfo: {
-            name: 'mysql-manager-mcp',
+            name: 'db-manager-mcp',
             version: '1.0.0'
           }
         }
@@ -193,7 +193,7 @@ export class McpServer {
           tools: [
             {
               name: 'list_connections',
-              description: 'List all saved MySQL connections',
+              description: 'List all saved connections',
               inputSchema: { type: 'object', properties: {} }
             },
             {
@@ -253,7 +253,7 @@ export class McpServer {
       }
 
       case 'list_connections': {
-        const conns = this.connectionManager.listConnections().map(c => ({ id: c.id, name: c.name }))
+        const conns = this.connectionManager.listConnections().map(c => ({ id: c.id, name: c.name, type: c.type || 'mysql' }))
         return {
           content: [
             {
