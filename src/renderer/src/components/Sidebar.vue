@@ -270,25 +270,32 @@ const disconnect = async () => {
   color: #666;
 }
 
-.pin-btn, .unpin-btn {
+.pin-btn {
   opacity: 0;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 0.8rem;
-  padding: 0 0.2rem;
+  font-size: 1rem;
+  padding: 0 0.25rem;
+  color: var(--tup-text);
+}
+
+.unpin-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0 0.25rem;
+  color: var(--tup-text);
 }
 
 .table-item:hover .pin-btn {
   opacity: 1;
 }
 
-.pinned-item:hover .unpin-btn {
-  opacity: 1;
-}
-
 .pin-btn:hover, .unpin-btn:hover {
   transform: scale(1.1);
+  color: var(--tup-accent);
 }
 
 .unpin-btn:hover {
@@ -446,13 +453,13 @@ const disconnect = async () => {
 }
 
 .table-list {
-  padding-left: 1.2rem;
+  padding-left: 1.8rem;
 }
 
 .table-item {
   display: flex;
   align-items: center;
-  padding: 0.2rem 0.3rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.5rem;
   gap: 0.3rem;
   font-size: 0.8rem;
   cursor: pointer;
@@ -493,18 +500,13 @@ const disconnect = async () => {
 }
 
 .delete-btn {
-  opacity: 0;
   background: none;
   border: none;
-  color: #999;
+  color: var(--tup-text);
   cursor: pointer;
-  font-size: 1rem;
-  padding: 0 0.2rem;
+  font-size: 1.15rem;
+  padding: 0 0.25rem;
   line-height: 1;
-}
-
-.connection-item:hover .delete-btn {
-  opacity: 1;
 }
 
 .delete-btn:hover {

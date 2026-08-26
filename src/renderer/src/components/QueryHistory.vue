@@ -136,16 +136,16 @@ const deleteItem = (id: number, event: Event) => {
 .history-actions {
   display: flex;
   gap: 0.25rem;
-  opacity: 0;
+  opacity: 1;
 }
 
 .btn-run-item {
-  padding: 0.2rem 0.4rem;
+  padding: 0.25rem 0.5rem;
   background: var(--tup-accent);
   border: none;
   border-radius: 3px;
-  color: white;
-  font-size: 0.65rem;
+  color: #0c0c0c;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 

@@ -340,18 +340,13 @@ function handleDelete(rowIndex: number) {
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 0.9rem;
-  padding: 0.2rem 0.3rem;
-  opacity: 0.5;
-  transition: opacity 0.2s;
-}
-
-tr:hover .btn-icon {
-  opacity: 1;
+  font-size: 1.15rem;
+  padding: 0.2rem 0.35rem;
+  color: var(--tup-text);
 }
 
 .btn-icon:hover {
-  opacity: 1;
+  color: var(--tup-accent);
 }
 
 .btn-delete:hover {
