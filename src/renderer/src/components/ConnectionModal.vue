@@ -137,8 +137,8 @@ const close = () => {
 }
 
 .modal {
-  background: #252526;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 6px;
   width: 420px;
   max-width: 90vw;
@@ -149,7 +149,7 @@ const close = () => {
   justify-content: space-between;
   align-items: center;
   padding: 1rem;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
 }
 
 .modal-header h2 {
@@ -191,8 +191,8 @@ const close = () => {
 .form-group input[type="password"] {
   width: 100%;
   padding: 0.5rem;
-  background: #1e1e1e;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 4px;
   color: #d4d4d4;
   font-size: 0.9rem;
@@ -200,7 +200,7 @@ const close = () => {
 
 .form-group input:focus {
   outline: none;
-  border-color: #0e639c;
+  border-color: var(--tup-accent);
 }
 
 .form-group.checkbox {
@@ -240,7 +240,7 @@ const close = () => {
 
 .test-result.error {
   background: #3c1f1f;
-  color: #f48771;
+  color: var(--tup-danger);
 }
 
 .modal-footer {
@@ -248,7 +248,7 @@ const close = () => {
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 1rem;
-  border-top: 1px solid #3c3c3c;
+  border-top: 1px solid var(--tup-border-strong);
 }
 
 .btn {
@@ -260,12 +260,12 @@ const close = () => {
 }
 
 .btn-primary {
-  background: #0e639c;
+  background: var(--tup-accent);
   color: white;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .btn-primary:disabled {
@@ -275,7 +275,7 @@ const close = () => {
 }
 
 .btn-secondary {
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   color: #ccc;
 }
 

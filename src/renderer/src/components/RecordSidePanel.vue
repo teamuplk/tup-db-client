@@ -373,8 +373,8 @@ function handleOverlayClick(e: MouseEvent) {
 
 .side-panel {
   width: 400px;
-  background: #252526;
-  border-left: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border-left: 1px solid var(--tup-border-strong);
   display: flex;
   flex-direction: column;
   animation: slideIn 0.2s ease-out;
@@ -394,8 +394,8 @@ function handleOverlayClick(e: MouseEvent) {
   justify-content: space-between;
   align-items: center;
   padding: 1rem;
-  background: #2d2d2d;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--tup-bg-raised);
+  border-bottom: 1px solid var(--tup-border-strong);
   font-weight: 600;
 }
 
@@ -437,8 +437,8 @@ function handleOverlayClick(e: MouseEvent) {
 .form-field textarea {
   width: 100%;
   padding: 0.5rem;
-  background: #1e1e1e;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 3px;
   color: white;
   font-size: 0.85rem;
@@ -448,7 +448,7 @@ function handleOverlayClick(e: MouseEvent) {
 .form-field input:focus,
 .form-field textarea:focus {
   outline: none;
-  border-color: #0e639c;
+  border-color: var(--tup-accent);
 }
 
 .form-field input:disabled {
@@ -504,8 +504,8 @@ function handleOverlayClick(e: MouseEvent) {
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 1rem;
-  border-top: 1px solid #3c3c3c;
-  background: #2d2d2d;
+  border-top: 1px solid var(--tup-border-strong);
+  background: var(--tup-bg-raised);
 }
 
 .btn-cancel,
@@ -518,21 +518,21 @@ function handleOverlayClick(e: MouseEvent) {
 }
 
 .btn-cancel {
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   color: white;
 }
 
 .btn-cancel:hover {
-  background: #4c4c4c;
+  background: var(--tup-border-strong);
 }
 
 .btn-save {
-  background: #0e639c;
+  background: var(--tup-accent);
   color: white;
 }
 
 .btn-save:hover {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .btn-save:disabled {

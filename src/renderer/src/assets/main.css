@@ -1,20 +1,65 @@
+:root {
+  --tup-bg: #0c0c0c;
+  --tup-bg-panel: #131313;
+  --tup-bg-raised: #1a1a1a;
+  --tup-bg-hover: #222222;
+  --tup-border: #2b2b2b;
+  --tup-border-strong: #3a3a3a;
+  --tup-text: #d6d6d6;
+  --tup-text-dim: #707070;
+  --tup-accent: #7bc96f;
+  --tup-accent-dim: #67a85c;
+  --tup-accent-dark: #20301d;
+  --tup-danger: #f48771;
+}
+
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  border-radius: 0 !important;
 }
 
 html, body {
   height: 100%;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  font-family: ui-monospace, 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SF Mono', 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   font-size: 14px;
-  background: #1e1e1e;
-  color: #e0e0e0;
+  background: var(--tup-bg);
+  color: var(--tup-text);
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+::selection {
+  background: var(--tup-accent);
+  color: #0c0c0c;
 }
 
 #app {
   height: 100%;
+}
+
+button:not(:disabled),
+[role='button']:not(:disabled),
+input[type='button']:not(:disabled),
+input[type='submit']:not(:disabled),
+input[type='reset']:not(:disabled),
+select:not(:disabled),
+summary,
+label[for],
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']) {
+  cursor: pointer;
+}
+
+button:disabled,
+[role='button']:disabled,
+input:disabled,
+select:disabled {
+  cursor: not-allowed;
 }
 
 ::-webkit-scrollbar {
@@ -23,14 +68,14 @@ html, body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #1e1e1e;
+  background: var(--tup-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #424242;
-  border-radius: 4px;
+  background: var(--tup-border-strong);
+  border: 1px solid var(--tup-bg);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4f4f4f;
+  background: var(--tup-accent-dim);
 }

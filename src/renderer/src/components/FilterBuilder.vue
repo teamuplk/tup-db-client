@@ -192,8 +192,8 @@ function formatFilterDisplay(filter: Filter): string {
 <style scoped>
 .filter-builder {
   padding: 0.5rem;
-  background: #252526;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border-bottom: 1px solid var(--tup-border-strong);
 }
 
 .filter-bar {
@@ -220,7 +220,7 @@ function formatFilterDisplay(filter: Filter): string {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   border-radius: 3px;
   padding: 0.25rem 0.375rem;
   font-size: 0.75rem;
@@ -306,13 +306,13 @@ function formatFilterDisplay(filter: Filter): string {
   gap: 0.375rem;
   margin-top: 0.5rem;
   padding: 0.5rem;
-  background: #2d2d2d;
+  background: var(--tup-bg-raised);
   border-radius: 4px;
   flex-wrap: wrap;
 }
 
 .input-logic {
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   border: 1px solid #555;
   color: #ce9178;
   border-radius: 3px;
@@ -322,7 +322,7 @@ function formatFilterDisplay(filter: Filter): string {
 }
 
 .input-column, .input-operator {
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   border: 1px solid #555;
   color: #9cdcfe;
   border-radius: 3px;
@@ -331,7 +331,7 @@ function formatFilterDisplay(filter: Filter): string {
 }
 
 .input-value {
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   border: 1px solid #555;
   color: #ce9178;
   border-radius: 3px;
@@ -350,7 +350,7 @@ function formatFilterDisplay(filter: Filter): string {
 }
 
 .btn-apply {
-  background: #0e639c;
+  background: var(--tup-accent);
   border: none;
   color: white;
   border-radius: 3px;
@@ -360,7 +360,7 @@ function formatFilterDisplay(filter: Filter): string {
 }
 
 .btn-apply:hover {
-  background: #1177bb;
+  background: var(--tup-accent-dim);
 }
 
 .btn-cancel {

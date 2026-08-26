@@ -100,6 +100,11 @@ export const useConnectionStore = defineStore('connection', () => {
     savePinnedTables()
   }
 
+  function clearPinnedTables() {
+    pinnedTables.value = []
+    savePinnedTables()
+  }
+
   function isPinned(tableName: string, databaseName: string, connectionId: string): boolean {
     return pinnedTables.value.some(
       p => p.tableName === tableName && p.databaseName === databaseName && p.connectionId === connectionId
@@ -429,6 +434,7 @@ export const useConnectionStore = defineStore('connection', () => {
     loadPinnedTables,
     pinTable,
     unpinTable,
+    clearPinnedTables,
     isPinned,
     cleanPinnedTables
   }
@@ -465,6 +471,10 @@ declare global {
       settings: {
         clearAllHistory: () => Promise<{ success: boolean }>
         clearAllPools: () => Promise<{ success: boolean }>
+      },
+      theme: {
+        get: () => Promise<Record<string, string> | null>
+        onChange: (callback: (theme: Record<string, string> | null) => void) => () => void
       }
     }
   }

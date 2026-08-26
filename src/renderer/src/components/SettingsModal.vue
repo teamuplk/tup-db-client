@@ -78,8 +78,8 @@ const clearConnections = async () => {
 }
 
 .modal {
-  background: #252526;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 8px;
   width: 400px;
   max-width: 90vw;
@@ -90,7 +90,7 @@ const clearConnections = async () => {
   justify-content: space-between;
   align-items: center;
   padding: 1rem;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
 }
 
 .modal-header h2 {
@@ -123,7 +123,7 @@ const clearConnections = async () => {
 .setting-section h3 {
   margin: 0 0 0.5rem;
   font-size: 0.95rem;
-  color: #4fc3f7;
+  color: var(--tup-accent);
 }
 
 .setting-section p {

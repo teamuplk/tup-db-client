@@ -116,7 +116,7 @@ const disconnect = async () => {
           :class="{ active: connectionStore.activeConnection?.config.id === conn.id }"
           @click="connectTo(conn.id!)"
         >
-          <span class="conn-icon">🗄️</span>
+          <span class="conn-icon">◉</span>
           <span class="conn-name">{{ conn.name }}</span>
           <span 
             v-if="connectionStore.activeConnection?.config.id === conn.id" 
@@ -132,7 +132,8 @@ const disconnect = async () => {
 
     <div v-if="connectionStore.hasActiveConnection && connectionStore.pinnedTables.length > 0" class="sidebar-section pinned-section">
       <div class="section-header">
-        <span>📌 Pinned Tables</span>
+        <span>★ Pinned</span>
+        <button class="clear-pinned-btn" @click="connectionStore.clearPinnedTables()" title="Remove all pinned tables">Clear All</button>
       </div>
       <div class="pinned-list">
         <div 
@@ -142,14 +143,14 @@ const disconnect = async () => {
           :class="{ active: connectionStore.selectedTable === pinned.tableName && connectionStore.currentDatabase === pinned.databaseName }"
           @click="loadPinnedTable(pinned)"
         >
-          <span class="pinned-icon">📋</span>
+          <span class="pinned-icon">▤</span>
           <span class="pinned-table-name">{{ pinned.tableName }}</span>
           <span class="pinned-db-name">{{ pinned.databaseName }}</span>
           <button 
             class="unpin-btn" 
             @click.stop="connectionStore.unpinTable(pinned.tableName, pinned.databaseName, pinned.connectionId)"
-            title="Unpin"
-          >📌</button>
+            title="Remove pin"
+          >✕</button>
         </div>
       </div>
     </div>
@@ -176,7 +177,7 @@ const disconnect = async () => {
         >
           <div class="db-header" @click="toggleDb(db)">
             <span class="expand-icon">{{ isDbExpanded(db) ? '▼' : '▶' }}</span>
-            <span class="db-icon">📁</span>
+            <span class="db-icon">▣</span>
             <span class="db-name">{{ db }}</span>
           </div>
           <div v-if="isDbExpanded(db)" class="table-list">
@@ -187,13 +188,13 @@ const disconnect = async () => {
               :class="{ active: connectionStore.selectedTable === table.name }"
               @click="connectionStore.loadTableData(table.name)"
             >
-              <span class="table-icon">{{ table.type === 'VIEW' ? '👁️' : '📋' }}</span>
+              <span class="table-icon">{{ table.type === 'VIEW' ? '◈' : '▤' }}</span>
               <span class="table-name">{{ table.name }}</span>
               <button 
                 class="pin-btn" 
                 @click="togglePinTable(table.name, db, $event)"
                 :title="connectionStore.isPinned(table.name, db, connectionStore.activeConnection?.config.id || '') ? 'Unpin' : 'Pin'"
-              >{{ connectionStore.isPinned(table.name, db, connectionStore.activeConnection?.config.id || '') ? '📌' : '📍' }}</button>
+              >{{ connectionStore.isPinned(table.name, db, connectionStore.activeConnection?.config.id || '') ? '★' : '☆' }}</button>
             </div>
           </div>
         </div>
@@ -213,8 +214,8 @@ const disconnect = async () => {
 .sidebar {
   width: 240px;
   min-width: 200px;
-  background: #252526;
-  border-right: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border-right: 1px solid var(--tup-border-strong);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -222,12 +223,12 @@ const disconnect = async () => {
 
 .connections-section {
   padding: 0.5rem;
-  border-bottom: 1px solid #3c3c3c;
+  border-bottom: 1px solid var(--tup-border-strong);
 }
 
 .pinned-section {
-  background: #2d2d2d;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--tup-bg-raised);
+  border-bottom: 1px solid var(--tup-border-strong);
 }
 
 .pinned-list {
@@ -245,11 +246,11 @@ const disconnect = async () => {
 }
 
 .pinned-item:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .pinned-item.active {
-  background: #37373d;
+  background: var(--tup-accent-dark);
 }
 
 .pinned-icon {
@@ -269,13 +270,23 @@ const disconnect = async () => {
   color: #666;
 }
 
-.pin-btn, .unpin-btn {
+.pin-btn {
   opacity: 0;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 0.8rem;
-  padding: 0 0.2rem;
+  font-size: 1rem;
+  padding: 0 0.25rem;
+  color: var(--tup-text);
+}
+
+.unpin-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0 0.25rem;
+  color: var(--tup-text);
 }
 
 .table-item:hover .pin-btn {
@@ -284,6 +295,26 @@ const disconnect = async () => {
 
 .pin-btn:hover, .unpin-btn:hover {
   transform: scale(1.1);
+  color: var(--tup-accent);
+}
+
+.unpin-btn:hover {
+  color: var(--tup-danger);
+}
+
+.clear-pinned-btn {
+  background: none;
+  border: 1px solid var(--tup-border-strong);
+  border-radius: 3px;
+  color: #999;
+  font-size: 0.65rem;
+  padding: 0.1rem 0.4rem;
+  cursor: pointer;
+}
+
+.clear-pinned-btn:hover {
+  color: var(--tup-danger);
+  border-color: #6d2424;
 }
 
 .connections-section .connection-list {
@@ -317,8 +348,8 @@ const disconnect = async () => {
 .search-input {
   width: 100%;
   padding: 0.3rem 0.5rem;
-  background: #3c3c3c;
-  border: 1px solid #4c4c4c;
+  background: var(--tup-border-strong);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 3px;
   color: #e0e0e0;
   font-size: 0.8rem;
@@ -330,7 +361,7 @@ const disconnect = async () => {
 
 .search-input:focus {
   outline: none;
-  border-color: #0e639c;
+  border-color: var(--tup-accent);
 }
 
 .section-header {
@@ -357,6 +388,7 @@ const disconnect = async () => {
 .connection-item {
   display: flex;
   align-items: center;
+  justify-content: center;
   padding: 0.4rem 0.5rem;
   cursor: pointer;
   border-radius: 3px;
@@ -364,15 +396,20 @@ const disconnect = async () => {
 }
 
 .connection-item:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .connection-item.active {
-  background: #37373d;
+  background: var(--tup-accent-dark);
 }
 
 .conn-icon {
-  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  font-size: 1rem;
+  padding-bottom: 2px;
 }
 
 .conn-name {
@@ -404,7 +441,7 @@ const disconnect = async () => {
 }
 
 .db-header:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .expand-icon {
@@ -422,19 +459,20 @@ const disconnect = async () => {
 }
 
 .table-list {
-  padding-left: 1.2rem;
+  padding-left: 1.8rem;
 }
 
 .table-item {
   display: flex;
   align-items: center;
-  padding: 0.2rem 0.3rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.5rem;
   gap: 0.3rem;
   font-size: 0.8rem;
+  cursor: pointer;
 }
 
 .table-item:hover {
-  background: #2a2d2e;
+  background: var(--tup-bg-hover);
 }
 
 .empty-state {
@@ -447,7 +485,7 @@ const disconnect = async () => {
 .sidebar-footer {
   margin-top: auto;
   padding: 0.5rem;
-  border-top: 1px solid #3c3c3c;
+  border-top: 1px solid var(--tup-border-strong);
 }
 
 .btn-disconnect {
@@ -456,7 +494,7 @@ const disconnect = async () => {
   background: #5a1d1d;
   border: none;
   border-radius: 3px;
-  color: #f48771;
+  color: var(--tup-danger);
   cursor: pointer;
   font-size: 0.8rem;
   flex-shrink: 0;
@@ -468,21 +506,16 @@ const disconnect = async () => {
 }
 
 .delete-btn {
-  opacity: 0;
   background: none;
   border: none;
-  color: #999;
+  color: var(--tup-text);
   cursor: pointer;
-  font-size: 1rem;
-  padding: 0 0.2rem;
+  font-size: 1.15rem;
+  padding: 0 0.25rem;
   line-height: 1;
 }
 
-.connection-item:hover .delete-btn {
-  opacity: 1;
-}
-
 .delete-btn:hover {
-  color: #f48771;
+  color: var(--tup-danger);
 }
 </style>

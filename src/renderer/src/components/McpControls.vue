@@ -69,7 +69,7 @@ const copyToken = async () => {
   padding: 0.3rem 0.6rem;
   border-radius: 4px;
   font-size: 0.75rem;
-  background: #3c3c3c;
+  background: var(--tup-border-strong);
   cursor: pointer;
 }
 
@@ -83,8 +83,8 @@ const copyToken = async () => {
   top: 100%;
   right: 0;
   margin-top: 0.5rem;
-  background: #252526;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg-panel);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 4px;
   padding: 0.75rem;
   min-width: 320px;
@@ -106,8 +106,8 @@ const copyToken = async () => {
 .setting-row input {
   width: 80px;
   padding: 0.3rem;
-  background: #1e1e1e;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 3px;
   color: #d4d4d4;
   font-size: 0.8rem;
@@ -137,8 +137,8 @@ const copyToken = async () => {
   flex: 1;
   min-width: 0;
   padding: 0.3rem;
-  background: #1e1e1e;
-  border: 1px solid #3c3c3c;
+  background: var(--tup-bg);
+  border: 1px solid var(--tup-border-strong);
   border-radius: 3px;
   color: #d4d4d4;
   font-size: 0.75rem;
@@ -146,16 +146,16 @@ const copyToken = async () => {
 
 .btn-copy {
   padding: 0.3rem 0.5rem;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--tup-border-strong);
   border-radius: 3px;
-  background: #2d2d2d;
+  background: var(--tup-bg-raised);
   color: #d4d4d4;
   cursor: pointer;
   font-size: 0.75rem;
 }
 
 .btn-copy:hover {
-  background: #37373d;
+  background: var(--tup-accent-dark);
 }
 
 .token-help {
@@ -184,7 +184,7 @@ const copyToken = async () => {
 
 .btn-stop {
   background: #5a1d1d;
-  color: #f48771;
+  color: var(--tup-danger);
 }
 
 .btn-stop:hover {
@@ -194,6 +194,6 @@ const copyToken = async () => {
 .mcp-error {
   margin-top: 0.5rem;
   font-size: 0.7rem;
-  color: #f48771;
+  color: var(--tup-danger);
 }
 </style>
