@@ -100,6 +100,11 @@ export const useConnectionStore = defineStore('connection', () => {
     savePinnedTables()
   }
 
+  function clearPinnedTables() {
+    pinnedTables.value = []
+    savePinnedTables()
+  }
+
   function isPinned(tableName: string, databaseName: string, connectionId: string): boolean {
     return pinnedTables.value.some(
       p => p.tableName === tableName && p.databaseName === databaseName && p.connectionId === connectionId
@@ -429,6 +434,7 @@ export const useConnectionStore = defineStore('connection', () => {
     loadPinnedTables,
     pinTable,
     unpinTable,
+    clearPinnedTables,
     isPinned,
     cleanPinnedTables
   }

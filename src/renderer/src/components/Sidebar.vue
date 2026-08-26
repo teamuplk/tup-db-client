@@ -133,6 +133,7 @@ const disconnect = async () => {
     <div v-if="connectionStore.hasActiveConnection && connectionStore.pinnedTables.length > 0" class="sidebar-section pinned-section">
       <div class="section-header">
         <span>📌 Pinned Tables</span>
+        <button class="clear-pinned-btn" @click="connectionStore.clearPinnedTables()" title="Remove all pinned tables">Clear All</button>
       </div>
       <div class="pinned-list">
         <div 
@@ -148,8 +149,8 @@ const disconnect = async () => {
           <button 
             class="unpin-btn" 
             @click.stop="connectionStore.unpinTable(pinned.tableName, pinned.databaseName, pinned.connectionId)"
-            title="Unpin"
-          >📌</button>
+            title="Remove pin"
+          >✕</button>
         </div>
       </div>
     </div>
@@ -282,8 +283,31 @@ const disconnect = async () => {
   opacity: 1;
 }
 
+.pinned-item:hover .unpin-btn {
+  opacity: 1;
+}
+
 .pin-btn:hover, .unpin-btn:hover {
   transform: scale(1.1);
+}
+
+.unpin-btn:hover {
+  color: #f48771;
+}
+
+.clear-pinned-btn {
+  background: none;
+  border: 1px solid #4c4c4c;
+  border-radius: 3px;
+  color: #999;
+  font-size: 0.65rem;
+  padding: 0.1rem 0.4rem;
+  cursor: pointer;
+}
+
+.clear-pinned-btn:hover {
+  color: #f48771;
+  border-color: #6d2424;
 }
 
 .connections-section .connection-list {
