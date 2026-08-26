@@ -19,13 +19,17 @@ vi.mock('fs', async (importOriginal) => {
   }
 })
 vi.mock('sql.js', () => {
+  const SCHEMA = ['id', 'name', 'type', 'host', 'port', 'user', 'password', 'database', 'schema', 'ssl']
+
   class FakeDb {
     private rows = new Map<string, any>()
 
     run(sql: string, params?: any[]) {
       if (sql.includes('INSERT OR REPLACE INTO connections')) {
-        const [id, name, host, port, user, password, database, ssl] = params || []
-        this.rows.set(id, { id, name, host, port, user, password, database, ssl })
+        const values = params || []
+        const row: any = {}
+        SCHEMA.forEach((col, i) => { row[col] = values[i] })
+        this.rows.set(String(values[0]), row)
       }
       if (sql.startsWith('DELETE FROM connections')) {
         const [id] = params || []
@@ -38,11 +42,11 @@ vi.mock('sql.js', () => {
         const [id] = params || []
         const row = this.rows.get(id)
         if (!row) return []
-        return [{ columns: ['id', 'name', 'host', 'port', 'user', 'password', 'database', 'ssl'], values: [[row.id, row.name, row.host, row.port, row.user, row.password, row.database, row.ssl]] }]
+        return [{ columns: SCHEMA, values: [SCHEMA.map(col => row[col])] }]
       }
       if (sql.startsWith('SELECT * FROM connections')) {
-        const values = Array.from(this.rows.values()).map((row) => [row.id, row.name, row.host, row.port, row.user, row.password, row.database, row.ssl])
-        return [{ columns: ['id', 'name', 'host', 'port', 'user', 'password', 'database', 'ssl'], values }]
+        const values = Array.from(this.rows.values()).map((row) => SCHEMA.map(col => row[col]))
+        return [{ columns: SCHEMA, values }]
       }
       return []
     }
@@ -115,5 +119,47 @@ describe('ConnectionManager', () => {
 
     await manager.deleteConnection(saved.id!)
     expect(manager.listConnections()).toHaveLength(0)
+  })
+
+  it('stores and lists PostgreSQL connections', async () => {
+    const config = {
+      name: 'Local Postgres',
+      type: 'postgresql' as const,
+      host: 'localhost',
+      port: 5432,
+      user: 'monteverde',
+      password: 'secret',
+      database: 'monteverde',
+      schema: 'public',
+      ssl: false
+    }
+
+    const saved = await manager.saveConnection(config)
+    expect(saved.id).toBeDefined()
+    expect(saved.type).toBe('postgresql')
+
+    const conns = manager.listConnections()
+    expect(conns).toHaveLength(1)
+    expect(conns[0]).toEqual(expect.objectContaining({
+      type: 'postgresql',
+      host: 'localhost',
+      port: 5432,
+      schema: 'public'
+    }))
+  })
+
+  it('defaults legacy connections to mysql type', async () => {
+    const saved = await manager.saveConnection({
+      name: 'Legacy',
+      host: '127.0.0.1',
+      port: 3306,
+      user: 'root',
+      password: 'secret',
+      database: 'test',
+      ssl: false
+    })
+
+    expect(saved.type).toBe('mysql')
+    expect(manager.listConnections()[0].type).toBe('mysql')
   })
 })

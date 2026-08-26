@@ -22,6 +22,7 @@ const emit = defineEmits<{
 }>()
 
 const connectionStore = useConnectionStore()
+const q = (value: string) => connectionStore.quoteIdent(value)
 const formData = ref<Record<string, any>>({})
 const isDirty = ref(false)
 const saving = ref(false)
@@ -71,10 +72,10 @@ function updateField(field: string, value: any) {
 
 function getInputType(col: ColumnMeta): string {
   const type = col.Type?.toLowerCase() || ''
-  if (type.includes('int') || type.includes('bigint') || type.includes('smallint') || type.includes('tinyint')) {
+  if (type.includes('int') || type.includes('serial') || type.includes('bigint') || type.includes('smallint') || type.includes('tinyint')) {
     return 'number'
   }
-  if (type.includes('decimal') || type.includes('float') || type.includes('double')) {
+  if (type.includes('decimal') || type.includes('numeric') || type.includes('float') || type.includes('double')) {
     return 'number'
   }
   if (type.includes('date')) {
@@ -101,9 +102,12 @@ function isSimpleField(col: ColumnMeta): boolean {
          type.startsWith('smallint') ||
          type.startsWith('tinyint') ||
          type.startsWith('decimal') ||
+         type.startsWith('numeric') ||
          type.startsWith('float') ||
          type.startsWith('double') ||
-         type.startsWith('bool')
+         type.startsWith('serial') ||
+         type.startsWith('bool') ||
+         type.startsWith('uuid')
 }
 
 function isPrimaryKey(col: ColumnMeta): boolean {
@@ -253,7 +257,7 @@ async function saveRecord() {
         values.push(val)
       }
 
-      const sql = `INSERT INTO \`${table}\` (\`${fields.join('`, `')}\`) VALUES (${values.map(v => v === null ? 'NULL' : typeof v === 'number' ? v : `'${String(v).replace(/'/g, "''")}'`).join(', ')})`
+      const sql = `INSERT INTO ${q(table)} (${fields.map(f => q(f)).join(', ')}) VALUES (${values.map(v => v === null ? 'NULL' : typeof v === 'number' ? v : `'${String(v).replace(/'/g, "''")}'`).join(', ')})`
       await connectionStore.executeQueryNoHistory(connId, db, sql)
     } else {
       const pk = primaryKey.value
@@ -266,16 +270,16 @@ async function saveRecord() {
         val = parseValue(col, val)
         if (val === null || val === undefined || val === '') {
           if (canBeNull(col)) {
-            updates.push(`\`${col.Field}\` = NULL`)
+            updates.push(`${q(col.Field)} = NULL`)
           }
           continue
         }
-        updates.push(`\`${col.Field}\` = ${typeof val === 'number' ? val : `'${String(val).replace(/'/g, "''")}'`}`)
+        updates.push(`${q(col.Field)} = ${typeof val === 'number' ? val : `'${String(val).replace(/'/g, "''")}'`}`)
       }
 
       const pkVal = props.record[pk]
       const pkValStr = typeof pkVal === 'number' ? pkVal : `'${pkVal}'`
-      const sql = `UPDATE \`${table}\` SET ${updates.join(', ')} WHERE \`${pk}\` = ${pkValStr}`
+      const sql = `UPDATE ${q(table)} SET ${updates.join(', ')} WHERE ${q(pk)} = ${pkValStr}`
       await connectionStore.executeQueryNoHistory(connId, db, sql)
     }
 

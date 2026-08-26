@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PostgreSQL database support with connection pooling.
+- Database type selector (MySQL / PostgreSQL) in connection form.
 - Initial open-source release of Tup DB Client.
 - Updated documentation (README, CONTRIBUTING, LICENSE).
 

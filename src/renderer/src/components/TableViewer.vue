@@ -90,7 +90,8 @@ async function saveInlineEdit() {
   }
 
   try {
-    const sql = `UPDATE \`${connectionStore.selectedTable}\` SET \`${column}\` = ${newValue === null ? 'NULL' : `'${String(newValue).replace(/'/g, "''")}'`} WHERE \`${pk}\` = ${typeof record[pk] === 'number' ? record[pk] : `'${record[pk]}'`}`
+    const table = connectionStore.selectedTable!
+    const sql = `UPDATE ${connectionStore.quoteIdent(table)} SET ${connectionStore.quoteIdent(column)} = ${newValue === null ? 'NULL' : `'${String(newValue).replace(/'/g, "''")}'`} WHERE ${connectionStore.quoteIdent(pk)} = ${typeof record[pk] === 'number' ? record[pk] : `'${record[pk]}'`}`
     await connectionStore.executeQueryNoHistory(
       connectionStore.activeConnection!.config.id!,
       connectionStore.currentDatabase,

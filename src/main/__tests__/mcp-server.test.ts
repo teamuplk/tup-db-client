@@ -20,7 +20,7 @@ describe('McpServer', () => {
   it('returns a proper initialize response', async () => {
     const result = await (server as any).executeMethod('initialize')
     expect(result).toHaveProperty('protocolVersion')
-    expect(result.serverInfo.name).toBe('mysql-manager-mcp')
+    expect(result.serverInfo.name).toBe('db-manager-mcp')
   })
 
   it('returns available tools from tools/list', async () => {
