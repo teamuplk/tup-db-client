@@ -455,6 +455,7 @@ const disconnect = async () => {
   padding: 0.2rem 0.3rem;
   gap: 0.3rem;
   font-size: 0.8rem;
+  cursor: pointer;
 }
 
 .table-item:hover {

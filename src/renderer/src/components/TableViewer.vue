@@ -302,11 +302,11 @@ function handleDelete(rowIndex: number) {
   background: #2a2d2e;
 }
 
-.data-table td.editable {
+.data-table td {
   cursor: pointer;
 }
 
-.data-table td.editable:hover {
+.data-table td:hover {
   background: #37373d;
 }
 
@@ -323,6 +323,7 @@ function handleDelete(rowIndex: number) {
   color: white;
   font-size: 0.8rem;
   outline: none;
+  cursor: text;
 }
 
 .actions-col {
