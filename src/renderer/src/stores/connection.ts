@@ -471,6 +471,10 @@ declare global {
       settings: {
         clearAllHistory: () => Promise<{ success: boolean }>
         clearAllPools: () => Promise<{ success: boolean }>
+      },
+      theme: {
+        get: () => Promise<Record<string, string> | null>
+        onChange: (callback: (theme: Record<string, string> | null) => void) => () => void
       }
     }
   }

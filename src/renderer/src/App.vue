@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useConnectionStore } from './stores/connection'
 import { useMcpStore } from './stores/mcp'
+import { initThemeSync } from './theme'
 import Sidebar from './components/Sidebar.vue'
 import QueryEditor from './components/QueryEditor.vue'
 import ConnectionModal from './components/ConnectionModal.vue'
@@ -15,10 +16,16 @@ const showConnectionModal = ref(false)
 const showSettingsModal = ref(false)
 const showTableViewer = ref(true)
 const showQueryEditor = ref(true)
+let stopThemeSync: (() => void) | null = null
 
 onMounted(async () => {
   await connectionStore.loadConnections()
   mcpStore.loadStatus()
+  stopThemeSync = await initThemeSync()
+})
+
+onUnmounted(() => {
+  stopThemeSync?.()
 })
 
 const toggleSection = (section: 'table' | 'query') => {

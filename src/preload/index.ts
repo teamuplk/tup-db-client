@@ -30,6 +30,14 @@ const api = {
     clearAllHistory: () => ipcRenderer.invoke('settings:clear-all-history'),
     clearAllPools: () => ipcRenderer.invoke('settings:clear-all-pools')
   },
+  theme: {
+    get: () => ipcRenderer.invoke('theme:get'),
+    onChange: (callback: (theme: Record<string, string> | null) => void) => {
+      const listener = (_event: any, theme: Record<string, string> | null) => callback(theme)
+      ipcRenderer.on('theme:changed', listener)
+      return () => ipcRenderer.removeListener('theme:changed', listener)
+    }
+  },
   onMenuNewConnection: (callback: () => void) => {
     ipcRenderer.on('menu:new-connection', callback)
     return () => ipcRenderer.removeListener('menu:new-connection', callback)

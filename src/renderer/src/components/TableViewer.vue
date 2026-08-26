@@ -307,7 +307,7 @@ function handleDelete(rowIndex: number) {
 }
 
 .data-table td:hover {
-  background: #262626;
+  background: var(--tup-accent-dark);
 }
 
 .cell-value {

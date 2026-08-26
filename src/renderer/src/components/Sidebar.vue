@@ -250,7 +250,7 @@ const disconnect = async () => {
 }
 
 .pinned-item.active {
-  background: #262626;
+  background: var(--tup-accent-dark);
 }
 
 .pinned-icon {
@@ -399,7 +399,7 @@ const disconnect = async () => {
 }
 
 .connection-item.active {
-  background: #262626;
+  background: var(--tup-accent-dark);
 }
 
 .conn-icon {

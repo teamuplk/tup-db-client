@@ -3,6 +3,7 @@ import { join } from 'path'
 import log from 'electron-log'
 import { ConnectionManager } from './connection-manager'
 import { McpServer } from './mcp-server'
+import { readOmarchyTheme, startOmarchyThemeWatcher, OmarchyTheme } from './omarchy-theme'
 
 log.initialize()
 log.info('App starting...')
@@ -10,6 +11,7 @@ log.info('App starting...')
 let mainWindow: BrowserWindow | null = null
 let connectionManager: ConnectionManager | null = null
 let mcpServer: McpServer | null = null
+let stopThemeWatcher: (() => void) | null = null
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -167,11 +169,21 @@ function setupIpc(): void {
   ipcMain.handle('mcp:status', async () => {
     return mcpServer?.getStatus()
   })
+
+  ipcMain.handle('theme:get', async (): Promise<OmarchyTheme | null> => {
+    return readOmarchyTheme()
+  })
 }
 
 app.whenReady().then(() => {
   setupIpc()
   createWindow()
+
+  stopThemeWatcher = startOmarchyThemeWatcher((theme) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('theme:changed', theme)
+    }
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -183,6 +195,8 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   connectionManager?.closeAll()
   mcpServer?.stop()
+  stopThemeWatcher?.()
+  stopThemeWatcher = null
   if (process.platform !== 'darwin') {
     app.quit()
   }

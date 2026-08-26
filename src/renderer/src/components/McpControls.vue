@@ -155,7 +155,7 @@ const copyToken = async () => {
 }
 
 .btn-copy:hover {
-  background: #262626;
+  background: var(--tup-accent-dark);
 }
 
 .token-help {
