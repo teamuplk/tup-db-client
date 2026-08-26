@@ -388,6 +388,7 @@ const disconnect = async () => {
 .connection-item {
   display: flex;
   align-items: center;
+  justify-content: center;
   padding: 0.4rem 0.5rem;
   cursor: pointer;
   border-radius: 3px;
@@ -403,7 +404,12 @@ const disconnect = async () => {
 }
 
 .conn-icon {
-  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  font-size: 1rem;
+  padding-bottom: 2px;
 }
 
 .conn-name {
