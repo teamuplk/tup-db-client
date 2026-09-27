@@ -67,11 +67,22 @@ export const useConnectionStore = defineStore('connection', () => {
   function loadPinnedTables() {
     try {
       const stored = localStorage.getItem(storageKey)
-      if (stored) {
-        pinnedTables.value = JSON.parse(stored)
+      if (!stored) return
+      const parsed = JSON.parse(stored)
+      if (!Array.isArray(parsed)) {
+        pinnedTables.value = []
+        return
       }
+      pinnedTables.value = parsed.filter(
+        (p): p is PinnedTable =>
+          !!p &&
+          typeof p.tableName === 'string' &&
+          typeof p.databaseName === 'string' &&
+          typeof p.connectionId === 'string'
+      )
     } catch (e) {
       console.error('Failed to load pinned tables:', e)
+      pinnedTables.value = []
     }
   }
 
@@ -107,14 +118,28 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   function cleanPinnedTables() {
-    pinnedTables.value = pinnedTables.value.filter(p => {
-      const conn = connections.value.find(c => c.id === p.connectionId)
-      return !!conn
-    })
+    const before = pinnedTables.value.length
+    pinnedTables.value = visiblePinnedTables.value
+    if (pinnedTables.value.length !== before) {
+      savePinnedTables()
+    }
+  }
+
+  function unpinAllForConnection(connectionId: string) {
+    const next = pinnedTables.value.filter(p => p.connectionId !== connectionId)
+    if (next.length === pinnedTables.value.length) return
+    pinnedTables.value = next
     savePinnedTables()
   }
 
   const hasActiveConnection = computed(() => !!activeConnection.value?.connected)
+
+  // Pins whose connection no longer exists can never be opened, so they are
+  // never rendered or actionable, whether they are stale on disk or the result
+  // of a connection removed by some other path.
+  const visiblePinnedTables = computed(() =>
+    pinnedTables.value.filter(p => connections.value.some(c => c.id === p.connectionId))
+  )
 
   async function loadConnections() {
     const list = await window.api.connection.list()
@@ -132,7 +157,9 @@ export const useConnectionStore = defineStore('connection', () => {
     if (activeConnection.value?.config.id === id) {
       activeConnection.value = null
     }
+    unpinAllForConnection(id)
     await loadConnections()
+    cleanPinnedTables()
   }
 
   async function testConnection(config: ConnectionConfig) {
@@ -290,8 +317,7 @@ export const useConnectionStore = defineStore('connection', () => {
     databases.value = []
     tables.value = []
     currentDatabase.value = ''
-    pinnedTables.value = []
-    savePinnedTables()
+    // Connections are only disconnected, not deleted, so their pins stay valid.
   }
 
   function addFilter(filter: Filter) {
@@ -402,6 +428,7 @@ export const useConnectionStore = defineStore('connection', () => {
     tableMetadata,
     tablePrimaryKey,
     pinnedTables,
+    visiblePinnedTables,
     hasActiveConnection,
     loadConnections,
     saveConnection,
@@ -430,7 +457,8 @@ export const useConnectionStore = defineStore('connection', () => {
     pinTable,
     unpinTable,
     isPinned,
-    cleanPinnedTables
+    cleanPinnedTables,
+    unpinAllForConnection
   }
 })
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useConnectionStore } from '../stores/connection'
 
 const connectionStore = useConnectionStore()
@@ -37,18 +37,12 @@ const loadTablesForDb = async (db: string) => {
   connectionStore.tablesByDb.set(db, tbls)
 }
 
-onMounted(() => {
-  connectionStore.loadPinnedTables()
-})
-
 const loadPinnedTable = async (pinned: { tableName: string; databaseName: string; connectionId: string }) => {
-  const conn = connectionStore.connections.find(c => c.id === pinned.connectionId)
-  if (!conn) return
-  
   if (connectionStore.activeConnection?.config.id !== pinned.connectionId) {
     expandedDbs.value.clear()
     expandedDbs.value.add(pinned.databaseName)
-    await connectionStore.connect(pinned.connectionId)
+    const result = await connectionStore.connect(pinned.connectionId)
+    if (!result.success) return
   } else {
     expandedDbs.value.clear()
     expandedDbs.value.add(pinned.databaseName)
@@ -130,13 +124,13 @@ const disconnect = async () => {
       </div>
     </div>
 
-    <div v-if="connectionStore.hasActiveConnection && connectionStore.pinnedTables.length > 0" class="sidebar-section pinned-section">
+    <div v-if="connectionStore.hasActiveConnection && connectionStore.visiblePinnedTables.length > 0" class="sidebar-section pinned-section">
       <div class="section-header">
         <span>📌 Pinned Tables</span>
       </div>
       <div class="pinned-list">
         <div 
-          v-for="pinned in connectionStore.pinnedTables" 
+          v-for="pinned in connectionStore.visiblePinnedTables" 
           :key="`${pinned.connectionId}.${pinned.databaseName}.${pinned.tableName}`"
           class="pinned-item"
           :class="{ active: connectionStore.selectedTable === pinned.tableName && connectionStore.currentDatabase === pinned.databaseName }"

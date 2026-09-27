@@ -65,6 +65,141 @@ describe('Connection Store', () => {
     expect(store.pinnedTables).toHaveLength(0)
   })
 
+  it('drops pinned tables for a connection when that connection is deleted', async () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    mockApi.connection.list.mockResolvedValue([conn])
+    store.connections = [conn]
+    store.pinTable('users', 'testdb', 'conn1')
+
+    mockApi.connection.list.mockResolvedValue([])
+    await store.deleteConnection('conn1')
+
+    expect(store.pinnedTables).toHaveLength(0)
+    expect(JSON.parse(localStorage.getItem('tup-db-pinned-tables')!)).toHaveLength(0)
+  })
+
+  it('removes pins for the deleted connection even if the list is stale', async () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    mockApi.connection.list.mockResolvedValue([conn])
+    store.connections = [conn]
+    store.pinTable('users', 'testdb', 'conn1')
+    store.pinTable('orders', 'testdb', 'conn1')
+
+    // The deleted connection is still returned by the (stale) list mock; the
+    // pins must be dropped anyway because the id is known to be gone.
+    await store.deleteConnection('conn1')
+
+    expect(store.pinnedTables).toHaveLength(0)
+  })
+
+  it('keeps pins belonging to other connections when one is deleted', async () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    const other = { id: 'conn2', name: 'Other', host: '127.0.0.2', port: 3306, user: 'root', password: 'secret' }
+    mockApi.connection.list.mockResolvedValue([other])
+    store.connections = [conn, other]
+    store.pinTable('users', 'testdb', 'conn1')
+    store.pinTable('logs', 'other', 'conn2')
+
+    await store.deleteConnection('conn1')
+
+    expect(store.pinnedTables).toHaveLength(1)
+    expect(store.pinnedTables[0].connectionId).toBe('conn2')
+  })
+
+  it('keeps pinned tables when all connections are disconnected', async () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    mockApi.connection.list.mockResolvedValue([conn])
+    store.connections = [conn]
+    store.pinTable('users', 'testdb', 'conn1')
+
+    await store.clearAllConnections()
+
+    expect(store.pinnedTables).toHaveLength(1)
+    expect(store.connections).toHaveLength(1)
+  })
+
+  it('hides pins whose connection no longer exists', () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    store.connections = [conn]
+    store.pinTable('users', 'testdb', 'conn1')
+    store.pinTable('orders', 'testdb', 'gone')
+
+    expect(store.pinnedTables).toHaveLength(2)
+    expect(store.visiblePinnedTables).toHaveLength(1)
+    expect(store.visiblePinnedTables[0].tableName).toBe('users')
+  })
+
+  it('removes all pins for a connection without touching other pins', () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    store.connections = [conn]
+    store.pinTable('users', 'testdb', 'conn1')
+    store.pinTable('orders', 'testdb', 'conn1')
+    store.pinTable('logs', 'other', 'conn2')
+
+    store.unpinAllForConnection('conn1')
+
+    expect(store.pinnedTables).toHaveLength(1)
+    expect(store.pinnedTables[0].connectionId).toBe('conn2')
+  })
+
+  it('ignores malformed pinned table data on load', () => {
+    const store = useConnectionStore()
+    localStorage.setItem('tup-db-pinned-tables', JSON.stringify([
+      { tableName: 'users', databaseName: 'testdb', connectionId: 'conn1' },
+      { tableName: 'broken' },
+      null,
+      'nonsense'
+    ]))
+
+    store.loadPinnedTables()
+
+    expect(store.pinnedTables).toHaveLength(1)
+    expect(store.pinnedTables[0].tableName).toBe('users')
+  })
+
+  it('recovers from corrupt pinned table storage', () => {
+    const store = useConnectionStore()
+    localStorage.setItem('tup-db-pinned-tables', '{not json')
+
+    store.loadPinnedTables()
+
+    expect(store.pinnedTables).toHaveLength(0)
+  })
+
+  it('cleans orphaned pins on startup reconciliation', () => {
+    const store = useConnectionStore()
+    localStorage.setItem('tup-db-pinned-tables', JSON.stringify([
+      { tableName: 'users', databaseName: 'testdb', connectionId: 'conn1' },
+      { tableName: 'orders', databaseName: 'testdb', connectionId: 'deleted-conn' }
+    ]))
+    store.connections = [{ id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }]
+
+    store.loadPinnedTables()
+    store.cleanPinnedTables()
+
+    expect(store.pinnedTables).toHaveLength(1)
+    expect(JSON.parse(localStorage.getItem('tup-db-pinned-tables')!)).toHaveLength(1)
+  })
+
+  it('does not rewrite storage when there is nothing to clean', () => {
+    const store = useConnectionStore()
+    const conn = { id: 'conn1', name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' }
+    store.connections = [conn]
+    store.pinTable('users', 'testdb', 'conn1')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+
+    store.cleanPinnedTables()
+
+    expect(setItem).not.toHaveBeenCalled()
+    setItem.mockRestore()
+  })
+
   it('saves connection and reloads connection list', async () => {
     const store = useConnectionStore()
     await store.saveConnection({ name: 'Test', host: '127.0.0.1', port: 3306, user: 'root', password: 'secret' })

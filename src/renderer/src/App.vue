@@ -18,6 +18,10 @@ const showQueryEditor = ref(true)
 
 onMounted(async () => {
   await connectionStore.loadConnections()
+  // Pins are reconciled after connections so pins for removed connections are
+  // dropped on startup, not just when deleted through the UI.
+  connectionStore.loadPinnedTables()
+  connectionStore.cleanPinnedTables()
   mcpStore.loadStatus()
 })
 
