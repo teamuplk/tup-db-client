@@ -8,6 +8,9 @@ vi.mock('electron', () => ({
     decryptString: (value: Buffer) => value.toString()
   }
 }))
+vi.mock('mysql2/promise', () => ({
+  default: { createPool: vi.fn() }
+}))
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs')>()
   return {
@@ -64,6 +67,7 @@ vi.mock('sql.js', () => {
 })
 
 import { ConnectionManager } from '../connection-manager'
+import mysql from 'mysql2/promise'
 
 describe('ConnectionManager', () => {
   let manager: ConnectionManager
@@ -115,5 +119,131 @@ describe('ConnectionManager', () => {
 
     await manager.deleteConnection(saved.id!)
     expect(manager.listConnections()).toHaveLength(0)
+  })
+
+  describe('connection probes', () => {
+    const config = {
+      name: 'Probe',
+      host: '127.0.0.1',
+      port: 3306,
+      user: 'root',
+      password: '',
+      database: '',
+      ssl: false
+    }
+
+    const stubPool = (query: () => Promise<unknown>, end: () => Promise<void> = async () => {}) => {
+      const pool = { query: vi.fn(query), end: vi.fn(end) }
+      ;(mysql.createPool as any).mockReturnValue(pool)
+      return pool
+    }
+
+    // Runs a probe to completion under fake timers, so the ten second ceiling
+    // costs the test no wall clock.
+    const runProbe = async (start: () => Promise<any>, ms: number) => {
+      vi.useFakeTimers()
+      try {
+        const pending = start()
+        await vi.advanceTimersByTimeAsync(ms)
+        return await pending
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+
+    it('returns a timeout error when the server accepts but never answers', async () => {
+      // This is what a port forward to a stalled container looks like:
+      // mysql2 has already cleared connectTimeout by this point, so nothing
+      // but an explicit ceiling can rescue the UI from a permanent "Testing...".
+      stubPool(() => new Promise(() => {}))
+
+      const result = await runProbe(() => manager.testConnection(config), 10000)
+
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('No response from 127.0.0.1:3306')
+    })
+
+    it('still returns when the pool refuses to close', async () => {
+      stubPool(
+        () => Promise.resolve([{ 1: 1 }]),
+        () => new Promise(() => {})
+      )
+
+      const result = await runProbe(() => manager.testConnection(config), 12000)
+
+      expect(result).toEqual({ success: true })
+    })
+
+    it('reports a driver error and closes the pool', async () => {
+      const pool = stubPool(() => Promise.reject(new Error('ER_ACCESS_DENIED_ERROR')))
+
+      const result = await runProbe(() => manager.testConnection(config), 10000)
+
+      expect(result).toEqual({ success: false, error: 'ER_ACCESS_DENIED_ERROR' })
+      expect(pool.end).toHaveBeenCalled()
+    })
+
+    it('bounds connect() as well, so it cannot hang either', async () => {
+      const saved = await manager.saveConnection(config)
+      stubPool(() => new Promise(() => {}))
+
+      const result = await runProbe(() => manager.connect(saved.id!), 10000)
+
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('No response from')
+    })
+  })
+
+  describe('findTables', () => {
+    const config = {
+      name: 'Search',
+      host: '127.0.0.1',
+      port: 3306,
+      user: 'root',
+      password: '',
+      database: '',
+      ssl: false
+    }
+
+    // Reaches into the live connection map so that findTables runs against a
+    // real pool interface without going through connect() and its probes.
+    const withPool = (query: any) => {
+      const pool = { query: vi.fn(query), end: vi.fn(async () => {}) }
+      ;(manager as any).connections.set('conn1', { connected: true, pool, config: { id: 'conn1' } })
+      return pool
+    }
+
+    it('returns schema-qualified matches across databases', async () => {
+      const pool = withPool(async () => [
+        [
+          { TABLE_SCHEMA: 'crm', TABLE_NAME: 'customers', TABLE_TYPE: 'BASE TABLE', TABLE_COMMENT: '', TABLE_ROWS: 40 },
+          { TABLE_SCHEMA: 'billing', TABLE_NAME: 'customer_orders', TABLE_TYPE: 'BASE TABLE', TABLE_COMMENT: 'Orders', TABLE_ROWS: 900 }
+        ],
+        []
+      ])
+
+      const results = await manager.findTables('conn1', 'customer')
+
+      expect(results).toEqual([
+        { database: 'crm', name: 'customers', type: 'BASE TABLE', comment: '', rows: 40, engine: '' },
+        { database: 'billing', name: 'customer_orders', type: 'BASE TABLE', comment: 'Orders', rows: 900, engine: '' }
+      ])
+      // The search is not scoped to one schema, unlike getSchemaCatalog.
+      expect(pool.query.mock.calls[0][0]).not.toContain('TABLE_SCHEMA = ?')
+    })
+
+    it('escapes LIKE wildcards so a term cannot match everything', async () => {
+      const pool = withPool(async () => [[], []])
+
+      await manager.findTables('conn1', '100%_off')
+
+      const [sql, params] = pool.query.mock.calls[0]
+      expect(params[0]).toBe('%100\\%\\_off%')
+      expect(sql).toContain("ESCAPE '\\\\'")
+    })
+
+    it('refuses to search a connection that is not connected', async () => {
+      await expect(manager.findTables('missing', 'customer')).rejects.toThrow('Not connected')
+    })
   })
 })

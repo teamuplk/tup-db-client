@@ -48,6 +48,7 @@ Tup DB Client is a **cross-platform desktop database client** built with Electro
 | **Secure Connections** | SSL/TLS support for MySQL; passwords encrypted with Electron safeStorage |
 | **Connection Profiles** | Save and manage multiple database connections |
 | **Query Editor** | Write and execute SQL queries with syntax-friendly editing |
+| **Ask AI** | Ask a question in plain language and get a read-only query generated and run |
 | **Results Viewer** | View query results in a sortable, filterable table |
 | **Query History** | Automatic history with one-click recall and export to CSV/JSON |
 | **Table Management** | Browse tables, view structure, pin favorites, edit records |
@@ -87,6 +88,55 @@ npm run build
 # Package as desktop app
 npm run package
 ```
+
+---
+
+## Ask AI
+
+The **Ask AI** tab in the Query Editor turns a plain-language question into SQL
+against whichever database is currently selected.
+
+> show me all users in the shop database
+
+### Configuration
+
+Open **Settings → AI** and enter a base URL, model, and API key. Any
+OpenAI-compatible provider works:
+
+| Provider | Base URL |
+|---|---|
+| OpenAI | `https://api.openai.com/v1` |
+| Groq | `https://api.groq.com/openai/v1` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Ollama (local) | `http://localhost:11434/v1` |
+
+The key is encrypted with Electron's `safeStorage` before it is written to disk
+and is never sent to the renderer — the settings field is write only. **Save and
+Test** makes one cheap request to confirm the base URL, key, and model work
+together.
+
+### How a question is answered
+
+1. A compact catalog of the target database (name, comment, approximate row
+   count) is sent as the system prompt.
+2. The model calls `describe_table` for only the few tables it actually needs,
+   so it never invents a column name.
+3. It calls `run_query` with a single statement.
+4. A database error is fed back for one self-repair attempt before it gives up.
+
+Schema metadata is cached in memory for five minutes per connection and
+database, so a follow-up question usually costs one model call.
+
+The executed statement is shown with **Copy** and **Send to SQL editor**
+buttons, and is written to query history like any other query.
+
+### Safety
+
+Model-generated SQL is read only. Every statement passes through a guard that
+rejects anything it cannot recognise as a single `SELECT`, `WITH … SELECT`,
+`SHOW`, `EXPLAIN` or `DESCRIBE`, after stripping string literals and comments so
+that keywords cannot hide inside them. Multi-statement input and stacked
+statements are refused, and a row cap is applied to every result.
 
 ---
 
@@ -167,6 +217,9 @@ tup-db-client/
 │   ├── main/                 # Electron main process
 │   │   ├── index.ts          # App entry point, IPC handlers
 │   │   ├── connection-manager.ts  # Database connections & pooling
+│   │   ├── ai-agent.ts       # Natural language to SQL agent
+│   │   ├── sql-guard.ts      # Read-only enforcement for generated SQL
+│   │   ├── schema-cache.ts   # TTL/LRU cache for schema metadata
 │   │   └── mcp-server.ts     # MCP JSON-RPC server
 │   ├── preload/              # Preload scripts (context bridge)
 │   │   └── index.ts          # Exposed API to renderer
@@ -320,6 +373,13 @@ The MCP server requires authentication via:
 - `X-MCP-Token` header
 
 The auth token is randomly generated when the server starts and is valid until the server stops.
+
+### AI-Generated Queries
+
+- Model-generated SQL is read only; writes and DDL are rejected by `sql-guard`
+- One statement per request, with a row cap applied to every result
+- The AI API key is encrypted with `safeStorage` and never exposed to the renderer
+- Table and column names coming from a model are quoted and validated before use
 
 ---
 

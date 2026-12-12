@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useConnectionStore } from '../stores/connection'
+import { useAiStore } from '../stores/ai'
 
 defineProps<{
   show: boolean
@@ -11,7 +12,30 @@ const emit = defineEmits<{
 }>()
 
 const connectionStore = useConnectionStore()
+const aiStore = useAiStore()
 const loading = ref(false)
+
+const baseUrl = ref('')
+const model = ref('')
+// Write only: the stored key is never sent to the renderer, so the field stays
+// blank and a filled value here replaces whatever is already saved.
+const apiKey = ref('')
+const aiStatus = ref<'idle' | 'testing' | 'ok' | 'failed'>('idle')
+const aiError = ref('')
+
+// The preload bridge is not hot reloaded, so a renderer-only update can leave
+// the app without the AI namespace until it is fully restarted.
+const aiBridgeAvailable = computed(() => !!window.api?.ai)
+
+onMounted(async () => {
+  try {
+    await aiStore.loadConfig()
+  } catch {
+    // Leave the fields blank; saveConfig reports the missing bridge.
+  }
+  baseUrl.value = aiStore.config.baseUrl
+  model.value = aiStore.config.model
+})
 
 const clearHistory = async () => {
   if (!confirm('Are you sure you want to clear all query history?')) return
@@ -32,6 +56,37 @@ const clearConnections = async () => {
     emit('update:show', false)
   } finally {
     loading.value = false
+  }
+}
+
+const saveAiConfig = async () => {
+  aiStatus.value = 'testing'
+  aiError.value = ''
+
+  const payload = {
+    baseUrl: baseUrl.value.trim(),
+    model: model.value.trim(),
+    ...(apiKey.value.trim() ? { apiKey: apiKey.value.trim() } : {})
+  }
+
+  try {
+    // Saving first means the connection test runs against what was persisted,
+    // so a key typed here is validated exactly as it will be used.
+    await aiStore.saveConfig(payload)
+    apiKey.value = ''
+
+    const result = await aiStore.testConfig(payload)
+    if (result.success) {
+      aiStatus.value = 'ok'
+    } else {
+      aiStatus.value = 'failed'
+      aiError.value = result.error || 'The provider could not be reached.'
+    }
+  } catch (e: any) {
+    // Without this the button stays on "Testing..." with nothing on screen.
+    // Encrypting the key throws outright when the OS keychain is unavailable.
+    aiStatus.value = 'failed'
+    aiError.value = e?.message || 'The AI settings could not be saved.'
   }
 }
 </script>
@@ -58,6 +113,42 @@ const clearConnections = async () => {
             Clear All Connections
           </button>
         </div>
+        <div class="setting-section">
+          <h3>AI</h3>
+          <p>
+            Ask questions in plain language from the Query Editor. Any OpenAI
+            compatible provider works — OpenAI, Groq, OpenRouter, or a local
+            Ollama or LM Studio instance. The key is encrypted on this machine
+            and is never sent anywhere but the provider you name here.
+          </p>
+          <label class="field">
+            <span>Base URL</span>
+            <input v-model="baseUrl" type="text" placeholder="https://api.openai.com/v1" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>Model</span>
+            <input v-model="model" type="text" placeholder="gpt-4o-mini" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>API Key</span>
+            <input
+              v-model="apiKey"
+              type="password"
+              :placeholder="aiStore.config.hasApiKey ? 'Saved — type a new key to replace it' : 'Paste your API key'"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <button class="btn btn-primary" :disabled="aiStatus === 'testing'" @click="saveAiConfig">
+            {{ aiStatus === 'testing' ? 'Testing...' : 'Save and Test' }}
+          </button>
+          <p v-if="aiStatus === 'ok'" class="ai-ok">Connected. Ask AI is ready.</p>
+          <p v-if="aiStatus === 'failed'" class="ai-error">{{ aiError }}</p>
+          <p v-if="!aiBridgeAvailable" class="ai-error">
+            The AI settings need a full app restart. Close the window entirely
+            (⌘Q) and reopen the app, then try again.
+          </p>
+        </div>
       </div>
     </div>
   </div>
@@ -83,6 +174,9 @@ const clearConnections = async () => {
   border-radius: 8px;
   width: 400px;
   max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .modal-header {
@@ -114,6 +208,7 @@ const clearConnections = async () => {
 
 .modal-body {
   padding: 1rem;
+  overflow-y: auto;
 }
 
 .setting-section {
@@ -152,5 +247,53 @@ const clearConnections = async () => {
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.btn-primary {
+  background: #0e639c;
+  color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #1177bb;
+}
+
+.field {
+  display: block;
+  margin-bottom: 0.6rem;
+}
+
+.field span {
+  display: block;
+  font-size: 0.75rem;
+  color: #858585;
+  margin-bottom: 0.2rem;
+}
+
+.field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  font-size: 0.8rem;
+}
+
+.field input:focus {
+  outline: none;
+  border-color: #0e639c;
+}
+
+.ai-ok {
+  color: #6fbf73;
+  font-size: 0.75rem;
+}
+
+.ai-error {
+  color: #f48771;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
 }
 </style>

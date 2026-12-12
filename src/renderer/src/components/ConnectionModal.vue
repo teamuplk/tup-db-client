@@ -40,6 +40,13 @@ const testConnection = async () => {
   testResult.value = null
   try {
     testResult.value = await connectionStore.testConnection({ ...form.value })
+  } catch (e: any) {
+    // Without this the rejection is swallowed and the modal shows no result
+    // at all, which looks the same as the button never having been pressed.
+    testResult.value = {
+      success: false,
+      error: e?.message || 'The connection test could not be completed.'
+    }
   } finally {
     testing.value = false
   }

@@ -1,221 +1,84 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useConnectionStore } from '../stores/connection'
-import QueryHistory from './QueryHistory.vue'
+import { useAiStore } from '../stores/ai'
+import SqlEditorTab from './SqlEditorTab.vue'
+import AskAiPanel from './AskAiPanel.vue'
+import ResultsGrid from './ResultsGrid.vue'
+
+/**
+ * The Query Editor section now offers two tabs: the hand written SQL editor
+ * and the natural language Ask AI panel. Both render their rows through the
+ * same ResultsGrid component, so windowing, scrolling and export behave
+ * identically whichever way a query was produced.
+ */
 
 const connectionStore = useConnectionStore()
-const sql = ref('')
-const results = ref<any[]>([])
-const columns = ref<string[]>([])
-const affectedRows = ref(0)
-const loading = ref(false)
-const error = ref('')
-const resultsViewport = ref<HTMLDivElement | null>(null)
-const rowHeight = 32
-const overscanRows = 10
-const scrollTop = ref(0)
-const viewportHeight = ref(0)
+const aiStore = useAiStore()
 
-onMounted(async () => {
-  if (connectionStore.activeConnection?.config.id) {
-    await connectionStore.loadQueryHistory(connectionStore.activeConnection.config.id)
-  }
+type Tab = 'sql' | 'ai'
+const tab = ref<Tab>('sql')
+
+const results = ref<{ columns: string[]; rows: any[]; affectedRows: number }>({
+  columns: [],
+  rows: [],
+  affectedRows: 0
+})
+const sqlError = ref('')
+
+// Owned here rather than inside SqlEditorTab so the draft survives a tab
+// switch, and so a generated query can be dropped straight into it.
+const draftSql = ref('')
+
+onMounted(() => {
+  aiStore.loadConfig()
 })
 
-watch(() => connectionStore.activeConnection, async (newVal) => {
-  if (newVal?.config.id) {
-    await connectionStore.loadQueryHistory(newVal.config.id)
-  }
-})
+const showResults = () => results.value.rows.length > 0 || results.value.affectedRows > 0
 
-const hasResults = computed(() => results.value.length > 0 || affectedRows.value > 0)
-const hasActive = computed(() => connectionStore.hasActiveConnection)
-const visibleRowCount = computed(() => {
-  const estimatedRows = Math.ceil(viewportHeight.value / rowHeight)
-  return Math.max(estimatedRows + overscanRows * 2, 40)
-})
-const startIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / rowHeight) - overscanRows))
-const endIndex = computed(() => Math.min(results.value.length, startIndex.value + visibleRowCount.value))
-const visibleRows = computed(() => results.value.slice(startIndex.value, endIndex.value))
-const topSpacerHeight = computed(() => startIndex.value * rowHeight)
-const bottomSpacerHeight = computed(() => Math.max(0, (results.value.length - endIndex.value) * rowHeight))
-
-const updateViewportMetrics = () => {
-  if (!resultsViewport.value) return
-  viewportHeight.value = resultsViewport.value.clientHeight
-  scrollTop.value = resultsViewport.value.scrollTop
+// Handing a generated query to the SQL editor keeps one execution path and one
+// history entry for the same statement.
+const sendToEditor = (sql: string) => {
+  draftSql.value = sql
+  tab.value = 'sql'
 }
 
-const handleResultsScroll = () => {
-  if (!resultsViewport.value) return
-  scrollTop.value = resultsViewport.value.scrollTop
-}
-
-const resetResultsScroll = async () => {
-  await nextTick()
-  if (!resultsViewport.value) return
-  resultsViewport.value.scrollTop = 0
-  updateViewportMetrics()
-}
-
-const executeQuery = async () => {
-  if (!connectionStore.hasActiveConnection) {
-    error.value = 'No active connection'
-    return
-  }
-  if (!sql.value.trim()) {
-    error.value = 'Please enter a SQL query'
-    return
-  }
-  if (!connectionStore.currentDatabase) {
-    error.value = 'Please select a database first'
-    return
-  }
-  
-  loading.value = true
-  error.value = ''
-  
-  try {
-    const connId = connectionStore.activeConnection!.config.id!
-    const db = connectionStore.currentDatabase
-    const result = await connectionStore.executeQuery(connId, db, sql.value)
-    columns.value = result.columns
-    results.value = result.rows
-    affectedRows.value = result.affectedRows
-    
-    await connectionStore.loadQueryHistory(connId)
-    await resetResultsScroll()
-  } catch (e: any) {
-    error.value = e.message
-    results.value = []
-    columns.value = []
-    affectedRows.value = 0
-  } finally {
-    loading.value = false
+const onResults = (next: { columns: string[]; rows: any[]; affectedRows: number } | null) => {
+  if (next) {
+    results.value = next
+    sqlError.value = ''
   }
 }
 
-const handleSelectSql = (selectedSql: string) => {
-  sql.value = selectedSql
-}
-
-const handleRunSql = async (selectedSql: string) => {
-  if (!connectionStore.hasActiveConnection) {
-    error.value = 'No active connection'
-    return
-  }
-  if (!connectionStore.currentDatabase) {
-    error.value = 'Please select a database first'
-    return
-  }
-  
-  sql.value = selectedSql
-  loading.value = true
-  error.value = ''
-  
-  try {
-    const connId = connectionStore.activeConnection!.config.id!
-    const db = connectionStore.currentDatabase
-    const result = await connectionStore.executeQueryNoHistory(connId, db, sql.value)
-    columns.value = result.columns
-    results.value = result.rows
-    affectedRows.value = result.affectedRows
-    await resetResultsScroll()
-  } catch (e: any) {
-    error.value = e.message
-    results.value = []
-    columns.value = []
-    affectedRows.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-const exportResults = (format: 'csv' | 'json') => {
-  if (format === 'csv') {
-    const header = columns.value.join(',')
-    const rows = results.value.map(row => columns.value.map(col => JSON.stringify(row[col] ?? '')).join(','))
-    const csv = [header, ...rows].join('\n')
-    downloadFile(csv, 'results.csv', 'text/csv')
-  } else {
-    const json = JSON.stringify(results.value, null, 2)
-    downloadFile(json, 'results.json', 'application/json')
-  }
-}
-
-const downloadFile = (content: string, filename: string, type: string) => {
-  const blob = new Blob([content], { type })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
+const onError = (message: string) => {
+  sqlError.value = message
 }
 </script>
 
 <template>
   <div class="query-editor">
-    <div class="editor-panel">
-      <div class="panel-header">
-        <span>SQL Query</span>
-        <div class="panel-actions">
-          <button class="btn btn-run" @click="executeQuery" :disabled="loading || !hasActive">
-            {{ loading ? 'Running...' : '▶ Run' }}
-          </button>
-        </div>
-      </div>
-      <textarea 
-        v-model="sql" 
-        class="sql-input"
-        placeholder="SELECT * FROM table_name"
-      ></textarea>
+    <div class="tab-bar">
+      <button :class="['tab', { active: tab === 'sql' }]" @click="tab = 'sql'">SQL</button>
+      <button :class="['tab', { active: tab === 'ai' }]" @click="tab = 'ai'">Ask AI</button>
     </div>
 
-    <QueryHistory @select-sql="handleSelectSql" @run-sql="handleRunSql" />
-
-    <div class="results-panel">
-      <div class="panel-header">
-        <span>Results</span>
-        <div v-if="hasResults" class="panel-actions">
-          <span class="result-info">{{ affectedRows > 0 ? `${affectedRows} rows affected` : `${results.length} rows` }}</span>
-          <button class="btn btn-sm" @click="exportResults('csv')">CSV</button>
-          <button class="btn btn-sm" @click="exportResults('json')">JSON</button>
-        </div>
-      </div>
-      
-      <div v-if="error" class="error-message">{{ error }}</div>
-      
-      <div v-else-if="hasResults" class="results-table-container">
-        <div class="results-summary">
-          Showing {{ visibleRows.length }} of {{ results.length }} rows
-        </div>
-        <div ref="resultsViewport" class="results-viewport" @scroll="handleResultsScroll">
-          <table class="results-table">
-          <thead>
-            <tr>
-              <th v-for="col in columns" :key="col">{{ col }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="topSpacerHeight > 0" aria-hidden="true" class="spacer-row">
-              <td :colspan="columns.length" :style="{ height: `${topSpacerHeight}px` }"></td>
-            </tr>
-            <tr v-for="(row, idx) in visibleRows" :key="startIndex + idx">
-              <td v-for="col in columns" :key="col">{{ row[col] }}</td>
-            </tr>
-            <tr v-if="bottomSpacerHeight > 0" aria-hidden="true" class="spacer-row">
-              <td :colspan="columns.length" :style="{ height: `${bottomSpacerHeight}px` }"></td>
-            </tr>
-          </tbody>
-          </table>
-        </div>
-      </div>
-      
-      <div v-else class="empty-results">
-        Execute a query to see results
-      </div>
+    <div class="tab-body">
+      <SqlEditorTab
+        v-if="tab === 'sql'"
+        v-model="draftSql"
+        @results="onResults"
+        @error="onError"
+      />
+      <AskAiPanel v-else @send-to-editor="sendToEditor" />
     </div>
+
+    <ResultsGrid
+      v-if="tab === 'sql'"
+      :columns="results.columns"
+      :rows="results.rows"
+      :affected-rows="results.affectedRows"
+      :error="sqlError"
+    />
   </div>
 </template>
 
@@ -227,166 +90,47 @@ const downloadFile = (content: string, filename: string, type: string) => {
   padding: 0.5rem;
   gap: 0.5rem;
   overflow: hidden;
+  min-height: 0;
 }
 
-.editor-panel, .results-panel {
+.tab-bar {
+  display: flex;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.tab {
+  padding: 0.35rem 0.9rem;
+  background: transparent;
+  color: #858585;
+  border: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.tab:hover {
+  color: #e0e0e0;
+}
+
+.tab.active {
   background: #252526;
-  border: 1px solid #3c3c3c;
-  border-radius: 4px;
+  color: #4fc3f7;
+  border-color: #3c3c3c;
+  border-bottom-color: #252526;
+}
+
+.tab-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
-}
-
-.editor-panel {
-  min-height: 100px;
-  max-height: 200px;
-}
-
-.results-panel {
-  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
-.results-summary {
-  padding: 0.35rem 0.75rem;
-  border-bottom: 1px solid #3c3c3c;
-  color: #888;
-  font-size: 0.7rem;
-  background: #252526;
-}
-
-.results-viewport {
+.tab-body > * {
   flex: 1;
-  overflow: auto;
-}
-
-.panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem 0.75rem;
-  background: #2d2d2d;
-  border-bottom: 1px solid #3c3c3c;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.panel-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.btn {
-  padding: 0.3rem 0.6rem;
-  border: none;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 0.75rem;
-}
-
-.btn-run {
-  background: #0e639c;
-  color: white;
-}
-
-.btn-run:hover:not(:disabled) {
-  background: #1177bb;
-}
-
-.btn-run:disabled {
-  background: #444;
-  color: #888;
-  cursor: not-allowed;
-}
-
-.btn-sm {
-  background: #3c3c3c;
-  color: #ccc;
-}
-
-.btn-sm:hover {
-  background: #4a4a4a;
-}
-
-.result-info {
-  font-size: 0.7rem;
-  color: #888;
-}
-
-.sql-input {
-  flex: 1;
-  background: #1e1e1e;
-  color: #d4d4d4;
-  border: none;
-  padding: 0.75rem;
-  font-family: 'Consolas', 'Monaco', monospace;
-  font-size: 0.9rem;
-  resize: none;
-}
-
-.sql-input:focus {
-  outline: none;
-}
-
-.sql-input:disabled {
-  color: #666;
-}
-
-.error-message {
-  padding: 0.75rem;
-  background: #3c1f1f;
-  color: #f48771;
-  font-size: 0.85rem;
-}
-
-.results-table-container {
-  flex: 1;
-  overflow: auto;
-}
-
-.results-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.8rem;
-  table-layout: fixed;
-}
-
-.results-table th, .results-table td {
-  padding: 0.4rem 0.6rem;
-  text-align: left;
-  border-bottom: 1px solid #3c3c3c;
-  white-space: nowrap;
-  max-width: 300px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.results-table th {
-  background: #2d2d2d;
-  font-weight: 600;
-  position: sticky;
-  top: 0;
-}
-
-.results-table tr {
-  height: 32px;
-}
-
-.spacer-row td {
-  padding: 0;
-  border-bottom: none;
-  background: transparent;
-}
-
-.results-table tr:hover {
-  background: #2a2d2e;
-}
-
-.empty-results {
-  padding: 2rem;
-  text-align: center;
-  color: #666;
-  font-size: 0.85rem;
+  min-height: 0;
 }
 </style>

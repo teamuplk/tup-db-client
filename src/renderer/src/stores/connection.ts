@@ -484,6 +484,23 @@ declare global {
         stop: () => Promise<{ success: boolean }>
         status: () => Promise<{ running: boolean; port?: number; token?: string }>
       }
+      ai: {
+        getConfig: () => Promise<{ baseUrl: string; model: string; hasApiKey: boolean }>
+        setConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+          Promise<{ baseUrl: string; model: string; hasApiKey: boolean }>
+        testConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+          Promise<{ success: boolean; error?: string }>
+        ask: (request: { question: string; connectionId: string; database: string }) => Promise<{
+          question: string
+          sql: string
+          explanation: string
+          steps: { label: string; detail: string }[]
+          result: { columns: string[]; rows: any[]; affectedRows: number } | null
+          error: string | null
+        }>
+        cancel: () => Promise<{ success: boolean }>
+        onProgress: (callback: (step: { label: string; detail: string }) => void) => () => void
+      }
       history: {
         add: (connectionId: string, database: string, sql: string) => Promise<void>
         get: (connectionId?: string, limit?: number) => Promise<{ id: number; connectionId: string; database: string; sql: string; executedAt: string }[]>

@@ -3,6 +3,8 @@ import { join } from 'path'
 import log from 'electron-log'
 import { ConnectionManager } from './connection-manager'
 import { McpServer } from './mcp-server'
+import { SchemaCache } from './schema-cache'
+import { AiAgent, AiConfig, DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, testAiConfig } from './ai-agent'
 
 log.initialize()
 log.info('App starting...')
@@ -10,6 +12,12 @@ log.info('App starting...')
 let mainWindow: BrowserWindow | null = null
 let connectionManager: ConnectionManager | null = null
 let mcpServer: McpServer | null = null
+let schemaCache: SchemaCache | null = null
+let aiAgent: AiAgent | null = null
+
+const API_KEY_SETTING = 'ai.apiKey'
+const BASE_URL_SETTING = 'ai.baseUrl'
+const MODEL_SETTING = 'ai.model'
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -86,6 +94,8 @@ function createMenu(): void {
 function setupIpc(): void {
   connectionManager = new ConnectionManager()
   mcpServer = new McpServer(connectionManager)
+  schemaCache = new SchemaCache()
+  aiAgent = new AiAgent(connectionManager, schemaCache)
 
   ipcMain.handle('connection:save', async (_, config) => {
     await connectionManager?.ensureInitialized()
@@ -99,6 +109,7 @@ function setupIpc(): void {
 
   ipcMain.handle('connection:delete', async (_, id) => {
     await connectionManager?.ensureInitialized()
+    schemaCache?.invalidate(id)
     return connectionManager?.deleteConnection(id)
   })
 
@@ -153,6 +164,7 @@ function setupIpc(): void {
 
   ipcMain.handle('settings:clear-all-pools', async () => {
     await connectionManager?.disconnectAll()
+    schemaCache?.invalidate()
     return { success: true }
   })
 
@@ -166,6 +178,62 @@ function setupIpc(): void {
 
   ipcMain.handle('mcp:status', async () => {
     return mcpServer?.getStatus()
+  })
+
+  // The API key is read and written only here. It is encrypted with
+  // safeStorage before it reaches disk and is never returned to the renderer.
+  ipcMain.handle('ai:config:get', async () => {
+    await connectionManager?.ensureInitialized()
+    const apiKey = (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
+    return {
+      baseUrl: (await connectionManager?.getSetting(BASE_URL_SETTING)) || DEFAULT_AI_BASE_URL,
+      model: (await connectionManager?.getSetting(MODEL_SETTING)) || DEFAULT_AI_MODEL,
+      hasApiKey: !!apiKey
+    }
+  })
+
+  ipcMain.handle('ai:config:set', async (_, config) => {
+    await connectionManager?.ensureInitialized()
+    if (config?.baseUrl) await connectionManager?.setSetting(BASE_URL_SETTING, config.baseUrl)
+    if (config?.model) await connectionManager?.setSetting(MODEL_SETTING, config.model)
+    if (typeof config?.apiKey === 'string' && config.apiKey) {
+      await connectionManager?.setSecretSetting(API_KEY_SETTING, config.apiKey)
+    }
+    const apiKey = (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
+    return {
+      baseUrl: (await connectionManager?.getSetting(BASE_URL_SETTING)) || DEFAULT_AI_BASE_URL,
+      model: (await connectionManager?.getSetting(MODEL_SETTING)) || DEFAULT_AI_MODEL,
+      hasApiKey: !!apiKey
+    }
+  })
+
+  ipcMain.handle('ai:config:test', async (_, config) => {
+    const apiKey = config?.apiKey || (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
+    return testAiConfig({
+      baseUrl: config?.baseUrl || (await connectionManager?.getSetting(BASE_URL_SETTING)) || DEFAULT_AI_BASE_URL,
+      model: config?.model || (await connectionManager?.getSetting(MODEL_SETTING)) || DEFAULT_AI_MODEL,
+      apiKey
+    })
+  })
+
+  ipcMain.handle('ai:ask', async (_, request) => {
+    const apiKey = (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
+    const config: AiConfig = {
+      baseUrl: (await connectionManager?.getSetting(BASE_URL_SETTING)) || DEFAULT_AI_BASE_URL,
+      model: (await connectionManager?.getSetting(MODEL_SETTING)) || DEFAULT_AI_MODEL,
+      apiKey
+    }
+
+    return aiAgent?.ask(request, config, step => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('ai:progress', step)
+      }
+    })
+  })
+
+  ipcMain.handle('ai:cancel', async () => {
+    aiAgent?.cancel()
+    return { success: true }
   })
 }
 

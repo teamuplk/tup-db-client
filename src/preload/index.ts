@@ -26,6 +26,21 @@ const api = {
     stop: () => ipcRenderer.invoke('mcp:stop'),
     status: () => ipcRenderer.invoke('mcp:status')
   },
+  ai: {
+    getConfig: () => ipcRenderer.invoke('ai:config:get'),
+    setConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+      ipcRenderer.invoke('ai:config:set', config),
+    testConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+      ipcRenderer.invoke('ai:config:test', config),
+    ask: (request: { question: string; connectionId: string; database: string }) =>
+      ipcRenderer.invoke('ai:ask', request),
+    cancel: () => ipcRenderer.invoke('ai:cancel'),
+    onProgress: (callback: (step: { label: string; detail: string }) => void) => {
+      const listener = (_event: any, step: { label: string; detail: string }) => callback(step)
+      ipcRenderer.on('ai:progress', listener)
+      return () => ipcRenderer.removeListener('ai:progress', listener)
+    }
+  },
   settings: {
     clearAllHistory: () => ipcRenderer.invoke('settings:clear-all-history'),
     clearAllPools: () => ipcRenderer.invoke('settings:clear-all-pools')
