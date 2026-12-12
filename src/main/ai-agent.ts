@@ -1,5 +1,6 @@
 import log from 'electron-log'
-import { ConnectionManager, SchemaCatalogEntry } from './connection-manager'
+import { v4 as uuidv4 } from 'uuid'
+import { ConnectionManager, SchemaCatalogEntry, SCHEMA_CATALOG_LIMIT } from './connection-manager'
 import { SchemaCache } from './schema-cache'
 import { guardSql, SqlGuardError, DEFAULT_ROW_LIMIT } from './sql-guard'
 
@@ -35,6 +36,10 @@ export interface AiStep {
  */
 interface AiSession {
   database: string
+  // Stable for the whole ask and sent as x-opencode-session. OpenCode Go
+  // rejects chat requests without it (MissingSessionID) and uses it to route
+  // and cache per conversation.
+  providerSessionId: string
 }
 
 export interface AiQueryResult {
@@ -54,11 +59,34 @@ export interface AiAskResult {
 
 export const DEFAULT_AI_BASE_URL = 'https://api.openai.com/v1'
 export const DEFAULT_AI_MODEL = 'gpt-4o-mini'
+// OpenCode Go asks clients to identify themselves rather than send a generic
+// HTTP-library user agent. Keep the version in step with package.json.
+const CLIENT_USER_AGENT = 'tup-db-client/0.1.0'
 
-const MAX_ITERATIONS = 6
+const MAX_ITERATIONS = 10
 const MAX_REPAIRS = 1
 const MAX_TOKENS = 800
 const ROW_LIMIT = DEFAULT_ROW_LIMIT
+/** Per-call ceiling for a provider round trip in the ask loop. */
+const REQUEST_TIMEOUT_MS = 60000
+/** Statement timeout for model-generated queries. */
+const QUERY_TIMEOUT_MS = 30000
+/** Bounds on what is fed back to the model after a successful query. */
+const MODEL_RESULT_MAX_CHARS = 8000
+const MODEL_CELL_MAX_CHARS = 200
+
+/**
+ * Local providers (Ollama, LM Studio) typically run without an API key, so
+ * "no key configured" must not be an error when the base URL is loopback.
+ */
+export function isLocalBaseUrl(baseUrl: string): boolean {
+  try {
+    const { hostname } = new URL(baseUrl)
+    return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname)
+  } catch {
+    return false
+  }
+}
 
 type ChatRole = 'system' | 'user' | 'assistant' | 'tool'
 type ChatMessage = { role: ChatRole; content: string | null; tool_calls?: any[]; tool_call_id?: string }
@@ -199,6 +227,14 @@ function buildSystemPrompt(database: string, catalog: SchemaCatalogEntry[]): str
     '',
     `The question starts out aimed at the database "${database}". Its tables are:`,
     catalogBlock,
+    // The catalog query is capped; without this the model reads a truncated
+    // list as complete and confidently looks in the wrong database.
+    ...(catalog.length >= SCHEMA_CATALOG_LIMIT
+      ? [
+          `NOTE: this catalog is truncated at ${SCHEMA_CATALOG_LIMIT} tables. If the table you need is not listed, use find_tables to search by name instead of assuming it does not exist.`,
+          ''
+        ]
+      : []),
     '',
     'How to work:',
     '1. Read the catalog. If the table you need is not listed, call find_tables to search every database on the connection for it, or list_databases to see what exists. The server holds many databases and the starting one is often not the right one, so check rather than assume.',
@@ -227,56 +263,140 @@ function buildSystemPrompt(database: string, catalog: SchemaCatalogEntry[]): str
 async function requestCompletion(
   config: AiConfig,
   messages: ChatMessage[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  sessionId: string = uuidv4()
 ): Promise<{ message: any; usage?: any }> {
-  const base = config.baseUrl.replace(/\/+$/, '')
-  let response: Response
+  // Tolerate a pasted full endpoint: requestCompletion appends
+  // /chat/completions itself, so strip a trailing one (and slashes) first.
+  const base = config.baseUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/, '')
+
+  // Combine the caller's signal (user cancel / test-config deadline) with our
+  // own per-call timeout, so a provider that accepts the connection and then
+  // never answers cannot hang the ask loop forever.
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, REQUEST_TIMEOUT_MS)
+  const onAbort = () => controller.abort((signal as any).reason)
+  if (signal.aborted) {
+    controller.abort((signal as any).reason)
+  } else {
+    signal.addEventListener('abort', onAbort, { once: true })
+  }
+
+  const doFetch = async (payload: Record<string, unknown>): Promise<Response> => {
+    try {
+      return await globalThis.fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': CLIENT_USER_AGENT,
+          'x-opencode-session': sessionId,
+          ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {})
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      })
+    } catch (error: any) {
+      if (timedOut) {
+        throw new Error(
+          `The AI provider did not respond within ${Math.round(REQUEST_TIMEOUT_MS / 1000)} seconds.`
+        )
+      }
+      if (error?.name === 'AbortError') throw error
+      throw new Error(`Could not reach the AI provider at ${base}: ${error?.message || error}`)
+    }
+  }
 
   try {
-    response = await globalThis.fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {})
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages,
-        tools: TOOLS,
-        tool_choice: 'auto',
-        temperature: 0,
-        max_tokens: MAX_TOKENS
-      }),
-      signal
+    let response = await doFetch({
+      model: config.model,
+      messages,
+      tools: TOOLS,
+      tool_choice: 'auto',
+      temperature: 0,
+      max_tokens: MAX_TOKENS
     })
-  } catch (error: any) {
-    if (error?.name === 'AbortError') throw error
-    throw new Error(`Could not reach the AI provider at ${base}: ${error?.message || error}`)
+
+    if (!response.ok && response.status === 400) {
+      // Several OpenAI-compatible endpoints (local servers, newer reasoning
+      // models) reject tool_choice / temperature / max_tokens outright.
+      // Retry once with the bare minimum before surfacing the error.
+      response = await doFetch({ model: config.model, messages })
+    }
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('The AI provider rejected the API key. Check it in Settings.')
+      }
+      if (response.status === 404) {
+        throw new Error(
+          `The AI provider has no model named "${config.model}" at ${base}. Check the model name and base URL in Settings.`
+        )
+      }
+      if (response.status === 429) {
+        throw new Error('The AI provider is rate limiting this key. Try again in a moment.')
+      }
+      throw new Error(`The AI provider returned HTTP ${response.status}. ${detail.slice(0, 300)}`)
+    }
+
+    const payload = await response.json()
+    const choice = payload?.choices?.[0]
+    if (!choice?.message) {
+      throw new Error('The AI provider returned an unexpected response.')
+    }
+
+    return { message: choice.message, usage: payload.usage }
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
+function truncateCellForModel(value: any, maxChars: number): any {
+  if (value instanceof Uint8Array) return `[binary ${value.byteLength} bytes]`
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'string') {
+    return value.length > maxChars ? `${value.slice(0, maxChars)}...` : value
+  }
+  if (value !== null && typeof value === 'object') {
+    const text = JSON.stringify(value)
+    return text.length > maxChars ? `${text.slice(0, maxChars)}...` : value
+  }
+  return value
+}
+
+/**
+ * Bounds what a successful query feeds back to the model. The UI keeps the
+ * full result; without a cap, 200 rows of wide text/blobs would blow up the
+ * context (and the bill) on the next iteration.
+ */
+function describeResultForModel(result: AiQueryResult): string {
+  const truncatedRows = result.rows.map(row => {
+    const out: Record<string, any> = {}
+    for (const [key, value] of Object.entries(row ?? {})) {
+      out[key] = truncateCellForModel(value, MODEL_CELL_MAX_CHARS)
+    }
+    return out
+  })
+
+  let rows = truncatedRows
+  let text = JSON.stringify({ columns: result.columns, rows })
+  while (text.length > MODEL_RESULT_MAX_CHARS && rows.length > 1) {
+    rows = rows.slice(0, -1)
+    text = JSON.stringify({ columns: result.columns, rows })
+  }
+  if (text.length > MODEL_RESULT_MAX_CHARS) {
+    text = `${text.slice(0, MODEL_RESULT_MAX_CHARS)}...`
   }
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '')
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('The AI provider rejected the API key. Check it in Settings.')
-    }
-    if (response.status === 404) {
-      throw new Error(
-        `The AI provider has no model named "${config.model}" at ${base}. Check the model name and base URL in Settings.`
-      )
-    }
-    if (response.status === 429) {
-      throw new Error('The AI provider is rate limiting this key. Try again in a moment.')
-    }
-    throw new Error(`The AI provider returned HTTP ${response.status}. ${detail.slice(0, 300)}`)
-  }
-
-  const payload = await response.json()
-  const choice = payload?.choices?.[0]
-  if (!choice?.message) {
-    throw new Error('The AI provider returned an unexpected response.')
-  }
-
-  return { message: choice.message, usage: payload.usage }
+  const truncated = rows.length < result.rows.length || text.length > MODEL_RESULT_MAX_CHARS
+  return truncated
+    ? `${text}\n\n(Note: result truncated for context — showing ${rows.length} of ${result.rows.length} rows, long values shortened. Aggregate or add a tighter filter if you need more.)`
+    : text
 }
 
 function describeColumns(rows: any[]): string {
@@ -320,6 +440,10 @@ export class AiAgent {
       onStep({ label, detail })
     }
 
+    // A new ask supersedes any previous one still in flight; without this,
+    // cancel() would only ever abort the most recent controller and the
+    // older request would keep running (and emitting progress) unseen.
+    this.inFlight?.abort()
     const controller = new AbortController()
     this.inFlight = controller
     const { signal } = controller
@@ -340,14 +464,14 @@ export class AiAgent {
       if (!request.connectionId || !request.database) {
         return { ...base, error: 'Connect to a database before asking a question.' }
       }
-      if (!config.apiKey) {
+      if (!config.apiKey && !isLocalBaseUrl(config.baseUrl)) {
         return { ...base, error: 'No AI API key is configured. Add one in Settings.' }
       }
 
       // The database the client happened to have open is only the starting
       // point. The model can move the session elsewhere with switch_database,
       // so the target is tracked separately from the request.
-      const session: AiSession = { database: request.database }
+      const session: AiSession = { database: request.database, providerSessionId: uuidv4() }
 
       record('Inspecting schema', session.database)
 
@@ -368,10 +492,14 @@ export class AiAgent {
       let lastTouchedDatabases: string[] = []
       let finalExplanation = ''
       let queryResult: AiQueryResult | null = null
-      let repairs = 0
+      // Only failed run_query attempts count against the repair budget.
+      // Exploratory errors (a hallucinated table in describe_table, a wrong
+      // database in switch_database) are the loop working as intended and
+      // must not eat the budget for fixing actual SQL.
+      let queryFailures = 0
 
       for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
-        const { message } = await requestCompletion(config, messages, signal)
+        const { message } = await requestCompletion(config, messages, signal, session.providerSessionId)
         messages.push({
           role: 'assistant',
           content: message.content ?? null,
@@ -390,8 +518,8 @@ export class AiAgent {
           const args = this.parseArguments(call?.function?.arguments)
           const outcome = await this.runTool(name, args, request, session, record)
 
-          if (outcome.repairable) {
-            repairs++
+          if (outcome.queryFailure) {
+            queryFailures++
           }
           if (outcome.sql) {
             // Only a query that actually produced rows is the answer. A later
@@ -418,10 +546,15 @@ export class AiAgent {
             content: outcome.content
           })
         }
+
+        // Stop spending iterations once the repair budget is gone. A query
+        // that already succeeded (queryResult) is still returned below — a
+        // later failed attempt must not throw away a good result.
+        if (queryFailures > MAX_REPAIRS) break
       }
 
-      if (repairs > MAX_REPAIRS) {
-        return { ...base, sql: finalSql, steps, error: 'The generated query could not be repaired.' }
+      if (!queryResult && queryFailures > MAX_REPAIRS) {
+        return { ...base, sql: lastAttemptedSql || finalSql, steps, error: 'The generated query could not be repaired.' }
       }
 
       if (!queryResult) {
@@ -482,6 +615,8 @@ export class AiAgent {
   ): Promise<{
     content: string
     repairable: boolean
+    /** Set only when a run_query attempt failed; drives the repair budget. */
+    queryFailure?: boolean
     sql?: string
     attemptedSql?: string
     result?: AiQueryResult
@@ -532,9 +667,16 @@ export class AiAgent {
 
 
       if (target === session.database) {
-        return {
-          content: `Already on database "${target}". Its tables are:\n${await this.catalogText(request, target)}`,
-          repairable: false
+        try {
+          return {
+            content: `Already on database "${target}". Its tables are:\n${await this.catalogText(request, target)}`,
+            repairable: false
+          }
+        } catch (error: any) {
+          return {
+            content: `Error: could not read the schema of "${target}": ${error.message}`,
+            repairable: false
+          }
         }
       }
 
@@ -647,7 +789,7 @@ export class AiAgent {
     if (name === 'run_query') {
       const sql = String(args.sql ?? '').trim()
       if (!sql) {
-        return { content: 'Error: run_query requires a sql argument.', repairable: true }
+        return { content: 'Error: run_query requires a sql argument.', repairable: true, queryFailure: true }
       }
 
       let guarded: string
@@ -656,7 +798,7 @@ export class AiAgent {
       } catch (error: any) {
         const message = error instanceof SqlGuardError ? error.message : `Rejected: ${error.message}`
         record('Query rejected', message)
-        return { content: `Error: ${message}`, repairable: true, attemptedSql: sql }
+        return { content: `Error: ${message}`, repairable: true, queryFailure: true, attemptedSql: sql }
       }
 
       record('Running query', guarded)
@@ -664,12 +806,13 @@ export class AiAgent {
         const result = await this.connectionManager.executeQuery(
           request.connectionId,
           session.database,
-          guarded
+          guarded,
+          { timeoutMs: QUERY_TIMEOUT_MS }
         )
         record('Query finished', `${result.rows.length} rows returned`)
 
         return {
-          content: JSON.stringify({ columns: result.columns, rows: result.rows }),
+          content: describeResultForModel(result),
           repairable: false,
           sql: guarded,
           result
@@ -679,6 +822,7 @@ export class AiAgent {
         return {
           content: `Database error: ${error?.message || error}`,
           repairable: true,
+          queryFailure: true,
           attemptedSql: guarded
         }
       }

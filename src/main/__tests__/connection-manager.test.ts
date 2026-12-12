@@ -192,6 +192,16 @@ describe('ConnectionManager', () => {
       expect(result.success).toBe(false)
       expect(result.error).toContain('No response from')
     })
+
+    it('closes the probe pool when connect() fails, so it does not leak', async () => {
+      const saved = await manager.saveConnection(config)
+      const pool = stubPool(() => Promise.reject(new Error('ER_ACCESS_DENIED_ERROR')))
+
+      const result = await manager.connect(saved.id!)
+
+      expect(result.success).toBe(false)
+      expect(pool.end).toHaveBeenCalled()
+    })
   })
 
   describe('findTables', () => {
@@ -237,7 +247,7 @@ describe('ConnectionManager', () => {
 
       await manager.findTables('conn1', '100%_off')
 
-      const [sql, params] = pool.query.mock.calls[0]
+      const [sql, params] = pool.query.mock.calls[0] as [string, any[]]
       expect(params[0]).toBe('%100\\%\\_off%')
       expect(sql).toContain("ESCAPE '\\\\'")
     })

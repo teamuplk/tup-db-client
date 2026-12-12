@@ -6,6 +6,9 @@ import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
 
+/** Catalog size sent around; callers that truncate on it must say so. */
+export const SCHEMA_CATALOG_LIMIT = 300
+
 /** Ceiling for a connection probe, since the driver only bounds the handshake. */
 const PROBE_TIMEOUT_MS = 10000
 const POOL_CLOSE_TIMEOUT_MS = 2000
@@ -254,8 +257,9 @@ export class ConnectionManager {
       ssl: obj.ssl === 1
     }
 
+    let pool: Pool | null = null
     try {
-      const pool = mysql.createPool({
+      pool = mysql.createPool({
         host: config.host,
         port: config.port,
         user: config.user,
@@ -277,6 +281,9 @@ export class ConnectionManager {
       log.info(`Connected to ${config.name}`)
       return { success: true }
     } catch (error: any) {
+      // A failed probe must not leak the pool (and its sockets) — the timeout
+      // path above is exactly the case most likely to land here.
+      await this.closePool(pool)
       log.warn(`Failed to connect to ${config.name}: ${error?.message}`)
       return { success: false, error: error?.message || 'Connection failed' }
     }
@@ -313,7 +320,7 @@ export class ConnectionManager {
     return rows.map(r => ({ name: r.TABLE_NAME, type: r.TABLE_TYPE }))
   }
 
-  async getSchemaCatalog(connectionId: string, database: string, limit: number = 300): Promise<SchemaCatalogEntry[]> {
+  async getSchemaCatalog(connectionId: string, database: string, limit: number = SCHEMA_CATALOG_LIMIT): Promise<SchemaCatalogEntry[]> {
     const conn = this.connections.get(connectionId)
     if (!conn?.connected) throw new Error('Not connected')
     if (!database) throw new Error('A database must be selected')
@@ -372,7 +379,12 @@ export class ConnectionManager {
     }))
   }
 
-  async executeQuery(connectionId: string, database: string, sql: string): Promise<{ columns: string[]; rows: any[]; affectedRows: number }> {
+  async executeQuery(
+    connectionId: string,
+    database: string,
+    sql: string,
+    options?: { timeoutMs?: number }
+  ): Promise<{ columns: string[]; rows: any[]; affectedRows: number }> {
     const conn = this.connections.get(connectionId)
     if (!conn?.connected) throw new Error('Not connected')
 
@@ -386,7 +398,11 @@ export class ConnectionManager {
         await session.query(`USE ${quoteIdentifier(database)}`)
       }
 
-      const [results, fields] = await session.query(sql)
+      // Callers that must not hang forever (the AI agent) pass a timeout;
+      // the manual editor deliberately does not, so long queries still work.
+      const [results, fields] = options?.timeoutMs
+        ? await session.query({ sql, timeout: options.timeoutMs })
+        : await session.query(sql)
 
       if (!Array.isArray(results)) {
         return { columns: [], rows: [], affectedRows: (results as any).affectedRows || 0 }

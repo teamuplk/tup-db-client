@@ -28,9 +28,9 @@ const api = {
   },
   ai: {
     getConfig: () => ipcRenderer.invoke('ai:config:get'),
-    setConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+    setConfig: (config: { baseUrl?: string; model?: string; apiKey?: string; clearApiKey?: boolean }) =>
       ipcRenderer.invoke('ai:config:set', config),
-    testConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+    testConfig: (config: { baseUrl?: string; model?: string; apiKey?: string; clearApiKey?: boolean }) =>
       ipcRenderer.invoke('ai:config:test', config),
     ask: (request: { question: string; connectionId: string; database: string }) =>
       ipcRenderer.invoke('ai:ask', request),

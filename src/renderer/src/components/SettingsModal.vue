@@ -89,6 +89,18 @@ const saveAiConfig = async () => {
     aiError.value = e?.message || 'The AI settings could not be saved.'
   }
 }
+
+const removeAiKey = async () => {
+  aiStatus.value = 'idle'
+  aiError.value = ''
+  try {
+    await aiStore.saveConfig({ clearApiKey: true })
+    apiKey.value = ''
+  } catch (e: any) {
+    aiStatus.value = 'failed'
+    aiError.value = e?.message || 'The saved API key could not be removed.'
+  }
+}
 </script>
 
 <template>
@@ -118,8 +130,11 @@ const saveAiConfig = async () => {
           <p>
             Ask questions in plain language from the Query Editor. Any OpenAI
             compatible provider works — OpenAI, Groq, OpenRouter, or a local
-            Ollama or LM Studio instance. The key is encrypted on this machine
-            and is never sent anywhere but the provider you name here.
+            Ollama or LM Studio instance (a local base URL needs no key). The
+            key is encrypted on this machine and is never sent anywhere but
+            the provider you name here. Note that your question, the table
+            schema, and query result rows are sent to that provider when you
+            ask a question.
           </p>
           <label class="field">
             <span>Base URL</span>
@@ -141,6 +156,14 @@ const saveAiConfig = async () => {
           </label>
           <button class="btn btn-primary" :disabled="aiStatus === 'testing'" @click="saveAiConfig">
             {{ aiStatus === 'testing' ? 'Testing...' : 'Save and Test' }}
+          </button>
+          <button
+            v-if="aiStore.config.hasApiKey"
+            class="btn btn-danger"
+            :disabled="aiStatus === 'testing'"
+            @click="removeAiKey"
+          >
+            Remove Saved Key
           </button>
           <p v-if="aiStatus === 'ok'" class="ai-ok">Connected. Ask AI is ready.</p>
           <p v-if="aiStatus === 'failed'" class="ai-error">{{ aiError }}</p>

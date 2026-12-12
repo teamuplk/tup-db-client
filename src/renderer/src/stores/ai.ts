@@ -38,7 +38,24 @@ export const useAiStore = defineStore('ai', () => {
   // tearing down its subscription cannot silence another's.
   let unsubscribe: (() => void) | null = null
 
-  const isConfigured = computed(() => config.value.hasApiKey)
+  // Incremented on every ask/cancel so a superseded request that settles late
+  // (after cancel, or after a newer ask started) cannot overwrite state.
+  let askGeneration = 0
+
+  // Keyless local providers (Ollama on localhost) need no API key; this
+  // mirrors isLocalBaseUrl in the main process.
+  function isLocalBaseUrl(baseUrl: string): boolean {
+    try {
+      const { hostname } = new URL(baseUrl)
+      return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname)
+    } catch {
+      return false
+    }
+  }
+
+  const isConfigured = computed(
+    () => config.value.hasApiKey || isLocalBaseUrl(config.value.baseUrl)
+  )
 
   /**
    * The preload bridge is attached to the window at creation and is not hot
@@ -51,12 +68,12 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   // Progress arrives over IPC while the main process runs its tool loop.
-  function listenForProgress() {
-    if (unsubscribe) return
+  function listenForProgress(generation: number) {
+    stopListening()
     const api = bridge()
     if (!api?.onProgress) return
     unsubscribe = api.onProgress(step => {
-      if (!asking.value) return
+      if (generation !== askGeneration || !asking.value) return
       steps.value.push(step)
     })
   }
@@ -72,14 +89,14 @@ export const useAiStore = defineStore('ai', () => {
     config.value = await api.getConfig()
   }
 
-  async function saveConfig(next: { baseUrl?: string; model?: string; apiKey?: string }) {
+  async function saveConfig(next: { baseUrl?: string; model?: string; apiKey?: string; clearApiKey?: boolean }) {
     const api = bridge()
     if (!api) return config.value
     config.value = await api.setConfig(next)
     return config.value
   }
 
-  async function testConfig(next: { baseUrl?: string; model?: string; apiKey?: string }) {
+  async function testConfig(next: { baseUrl?: string; model?: string; apiKey?: string; clearApiKey?: boolean }) {
     const api = bridge()
     if (!api) return { success: false, error: BRIDGE_MISSING }
     return await api.testConfig(next)
@@ -96,16 +113,20 @@ export const useAiStore = defineStore('ai', () => {
       return
     }
 
+    const generation = ++askGeneration
     asking.value = true
     error.value = ''
     steps.value = []
     answer.value = null
     lastSql.value = ''
 
-    listenForProgress()
+    listenForProgress(generation)
 
     try {
       const result = await api.ask({ question: trimmed, connectionId, database })
+      // Superseded by a cancel or a newer ask while in flight: drop the late
+      // result instead of overwriting the state that replaced it.
+      if (generation !== askGeneration) return
       if (result.error) {
         error.value = result.error
       } else {
@@ -119,8 +140,10 @@ export const useAiStore = defineStore('ai', () => {
         lastSql.value = result.sql
       }
     } catch (e: any) {
+      if (generation !== askGeneration) return
       error.value = e?.message || 'The AI request failed.'
     } finally {
+      if (generation !== askGeneration) return
       asking.value = false
       // The stream stops when the request settles; drop the listener so it
       // cannot leak across questions.
@@ -130,8 +153,10 @@ export const useAiStore = defineStore('ai', () => {
 
   async function cancel() {
     const api = bridge()
+    askGeneration++
     asking.value = false
     error.value = 'Cancelled.'
+    stopListening()
     await api?.cancel()
   }
 

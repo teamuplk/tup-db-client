@@ -486,9 +486,9 @@ declare global {
       }
       ai: {
         getConfig: () => Promise<{ baseUrl: string; model: string; hasApiKey: boolean }>
-        setConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+        setConfig: (config: { baseUrl?: string; model?: string; apiKey?: string; clearApiKey?: boolean }) =>
           Promise<{ baseUrl: string; model: string; hasApiKey: boolean }>
-        testConfig: (config: { baseUrl?: string; model?: string; apiKey?: string }) =>
+        testConfig: (config: { baseUrl?: string; model?: string; apiKey?: string; clearApiKey?: boolean }) =>
           Promise<{ success: boolean; error?: string }>
         ask: (request: { question: string; connectionId: string; database: string }) => Promise<{
           question: string

@@ -99,6 +99,8 @@ function setupIpc(): void {
 
   ipcMain.handle('connection:save', async (_, config) => {
     await connectionManager?.ensureInitialized()
+    // Editing host/database invalidates anything cached for the old target.
+    if (config?.id) schemaCache?.invalidate(config.id)
     return connectionManager?.saveConnection(config)
   })
 
@@ -122,6 +124,7 @@ function setupIpc(): void {
   })
 
   ipcMain.handle('connection:disconnect', async (_, id) => {
+    schemaCache?.invalidate(id)
     return connectionManager?.disconnect(id)
   })
 
@@ -196,7 +199,9 @@ function setupIpc(): void {
     await connectionManager?.ensureInitialized()
     if (config?.baseUrl) await connectionManager?.setSetting(BASE_URL_SETTING, config.baseUrl)
     if (config?.model) await connectionManager?.setSetting(MODEL_SETTING, config.model)
-    if (typeof config?.apiKey === 'string' && config.apiKey) {
+    if (config?.clearApiKey) {
+      await connectionManager?.setSecretSetting(API_KEY_SETTING, '')
+    } else if (typeof config?.apiKey === 'string' && config.apiKey) {
       await connectionManager?.setSecretSetting(API_KEY_SETTING, config.apiKey)
     }
     const apiKey = (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
@@ -208,7 +213,9 @@ function setupIpc(): void {
   })
 
   ipcMain.handle('ai:config:test', async (_, config) => {
-    const apiKey = config?.apiKey || (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
+    const apiKey = config?.clearApiKey
+      ? ''
+      : config?.apiKey || (await connectionManager?.getSecretSetting(API_KEY_SETTING)) || ''
     return testAiConfig({
       baseUrl: config?.baseUrl || (await connectionManager?.getSetting(BASE_URL_SETTING)) || DEFAULT_AI_BASE_URL,
       model: config?.model || (await connectionManager?.getSetting(MODEL_SETTING)) || DEFAULT_AI_MODEL,

@@ -118,6 +118,28 @@ describe('AiAgent', () => {
     expect(body.messages[1]).toEqual({ role: 'user', content: request.question })
   })
 
+  it('reuses one provider session id across iterations of an ask, then rotates it', async () => {
+    const { agent } = makeAgent(async () => ({
+      columns: ['id'],
+      rows: [{ id: 1 }],
+      affectedRows: 0
+    }))
+
+    const first = stubFetch([
+      jsonResponse(toolCall(1, 'describe_table', { table: 'users' })),
+      jsonResponse(toolCall(2, 'run_query', { sql: 'SELECT * FROM users' })),
+      jsonResponse(finalMessage('done'))
+    ])
+    await agent.ask(request, config)
+    const firstIds = first.mock.calls.map((call: any[]) => call[1].headers['x-opencode-session'])
+    expect(firstIds[0]).toBeTruthy()
+    expect(new Set(firstIds).size).toBe(1)
+
+    const second = stubFetch([jsonResponse(finalMessage('done again'))])
+    await agent.ask(request, config)
+    expect(second.mock.calls[0][1].headers['x-opencode-session']).not.toBe(firstIds[0])
+  })
+
   it('rejects a write the model tried to run and lets it recover', async () => {
     stubFetch([
       jsonResponse(toolCall(1, 'run_query', { sql: 'DELETE FROM users' })),
@@ -242,6 +264,83 @@ describe('AiAgent', () => {
     expect(result.error).toContain('No AI API key')
   })
 
+  it('allows a keyless local provider', async () => {
+    stubFetch([
+      jsonResponse(toolCall(1, 'run_query', { sql: 'SELECT * FROM users' })),
+      jsonResponse(finalMessage('ok'))
+    ])
+
+    const { agent } = makeAgent(async () => ({ columns: ['id'], rows: [{ id: 1 }], affectedRows: 0 }))
+    const result = await agent.ask(request, {
+      baseUrl: 'http://localhost:11434/v1',
+      model: 'llama3',
+      apiKey: ''
+    })
+
+    expect(result.error).toBeNull()
+    expect(result.result?.rows).toHaveLength(1)
+  })
+
+  it('does not spend the repair budget on exploratory tool errors', async () => {
+    stubFetch([
+      jsonResponse(toolCall(1, 'describe_table', { table: 'nope' })),
+      jsonResponse(toolCall(2, 'describe_table', { table: 'also_nope' })),
+      jsonResponse(toolCall(3, 'run_query', { sql: 'SELECT * FROM accounts' })),
+      jsonResponse(toolCall(4, 'run_query', { sql: 'SELECT * FROM users' })),
+      jsonResponse(finalMessage('ok'))
+    ])
+
+    const { agent, connectionManager } = makeAgent(async (sql) => {
+      if (sql.includes('accounts')) throw new Error("Table 'shop.accounts' doesn't exist")
+      return { columns: ['id'], rows: [{ id: 1 }], affectedRows: 0 }
+    })
+    // Both describes fail (hallucinated tables); only the one failed
+    // run_query may count against MAX_REPAIRS, so the success still stands.
+    connectionManager.describeTable.mockRejectedValue(new Error('no such table'))
+
+    const result = await agent.ask(request, config)
+
+    expect(result.error).toBeNull()
+    expect(result.sql).toBe('SELECT * FROM users LIMIT 200')
+  })
+
+  it('keeps a successful result even if a later attempt fails', async () => {
+    stubFetch([
+      jsonResponse(toolCall(1, 'run_query', { sql: 'SELECT * FROM users' })),
+      jsonResponse(toolCall(2, 'run_query', { sql: 'SELECT * FROM accounts' })),
+      jsonResponse(toolCall(3, 'run_query', { sql: 'SELECT * FROM still_missing' })),
+      jsonResponse(toolCall(4, 'run_query', { sql: 'SELECT * FROM nowhere' }))
+    ])
+
+    const { agent } = makeAgent(async (sql) => {
+      if (sql.includes('users')) return { columns: ['id'], rows: [{ id: 1 }], affectedRows: 0 }
+      throw new Error('no such table')
+    })
+
+    const result = await agent.ask(request, config)
+
+    expect(result.error).toBeNull()
+    expect(result.sql).toBe('SELECT * FROM users LIMIT 200')
+  })
+
+  it('truncates large results fed back to the model but keeps the full result for the UI', async () => {
+    const fetchMock = stubFetch([
+      jsonResponse(toolCall(1, 'run_query', { sql: 'SELECT bio FROM users' })),
+      jsonResponse(finalMessage('ok'))
+    ])
+
+    const longRows = Array.from({ length: 50 }, (_, i) => ({ id: i, bio: 'x'.repeat(500) }))
+    const { agent } = makeAgent(async () => ({ columns: ['id', 'bio'], rows: longRows, affectedRows: 0 }))
+
+    const result = await agent.ask(request, config)
+
+    expect(result.result?.rows).toHaveLength(50)
+    const messages = JSON.parse(fetchMock.mock.calls[1][1].body).messages
+    const toolReply = messages.find((m: any) => m.role === 'tool')
+    expect(toolReply.content.length).toBeLessThan(9000)
+    expect(toolReply.content).toContain('truncated for context')
+  })
+
   it('refuses to start without a selected database', async () => {
     const { agent } = makeAgent(async () => ({ columns: [], rows: [], affectedRows: 0 }))
     const result = await agent.ask({ ...request, database: '' }, config)
@@ -277,7 +376,7 @@ describe('AiAgent', () => {
     const { agent } = makeAgent(async () => ({ columns: [], rows: [], affectedRows: 0 }))
     const result = await agent.ask(request, config)
 
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(6)
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(10)
     expect(result.error).toBeTruthy()
   })
 
@@ -300,6 +399,22 @@ describe('AiAgent', () => {
       'Running query',
       'Query finished'
     ])
+  })
+
+  it('warns the model when the catalog was truncated', async () => {
+    const fetchMock = stubFetch([jsonResponse(finalMessage('done'))])
+
+    const { agent, connectionManager } = makeAgent(async () => ({ columns: [], rows: [], affectedRows: 0 }))
+    const bigCatalog = Array.from({ length: 300 }, (_, i) => ({
+      name: `t${i}`, type: 'BASE TABLE', comment: '', rows: 0, engine: ''
+    }))
+    connectionManager.getSchemaCatalog.mockResolvedValue(bigCatalog)
+
+    await agent.ask(request, config)
+
+    const system = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content
+    expect(system).toContain('truncated at 300 tables')
+    expect(system).toContain('find_tables')
   })
 
   describe('switch_database', () => {
@@ -353,7 +468,8 @@ describe('AiAgent', () => {
       expect(connectionManager.executeQuery).toHaveBeenCalledWith(
         'conn1',
         'crm',
-        'SELECT * FROM customers LIMIT 200'
+        'SELECT * FROM customers LIMIT 200',
+        { timeoutMs: 30000 }
       )
       expect(connectionManager.addQueryHistory).toHaveBeenCalledWith(
         'conn1',
@@ -412,7 +528,8 @@ describe('AiAgent', () => {
       expect(connectionManager.executeQuery).toHaveBeenCalledWith(
         'conn1',
         'api_hub_db',
-        'SELECT * FROM customers LIMIT 200'
+        'SELECT * FROM customers LIMIT 200',
+        { timeoutMs: 30000 }
       )
     })
 
@@ -429,7 +546,8 @@ describe('AiAgent', () => {
       expect(connectionManager.executeQuery).toHaveBeenCalledWith(
         'conn1',
         'api_hub_db',
-        'SELECT * FROM users LIMIT 200'
+        'SELECT * FROM users LIMIT 200',
+        { timeoutMs: 30000 }
       )
     })
 
@@ -499,7 +617,8 @@ describe('AiAgent', () => {
       expect(connectionManager.executeQuery).toHaveBeenCalledWith(
         'conn1',
         'api_hub_db',
-        `${JOIN_SQL} LIMIT 200`
+        `${JOIN_SQL} LIMIT 200`,
+        { timeoutMs: 30000 }
       )
       expect(result.result?.rows).toHaveLength(1)
     })
@@ -644,6 +763,23 @@ describe('testAiConfig', () => {
     expect(result.error).toContain('rejected the API key')
   })
 
+  it('retries a 400 with a bare-minimum body for providers that reject tool params', async () => {
+    const fetchMock = vi.fn()
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(null, false, 400))
+      .mockResolvedValueOnce(jsonResponse(finalMessage('ok')))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await testAiConfig(config)
+
+    expect(result.success).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(retryBody.tools).toBeUndefined()
+    expect(retryBody.max_tokens).toBeUndefined()
+    expect(retryBody.model).toBe('test-model')
+  })
+
   it('sends the key as a bearer token', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(finalMessage('ok')))
     vi.stubGlobal('fetch', fetchMock)
@@ -652,6 +788,28 @@ describe('testAiConfig', () => {
 
     const headers = fetchMock.mock.calls[0][1].headers
     expect(headers.Authorization).toBe('Bearer sk-test')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/v1/chat/completions')
+  })
+
+  it('identifies the client and sends a session id OpenCode Go requires', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(finalMessage('ok')))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await testAiConfig(config)
+
+    const headers = fetchMock.mock.calls[0][1].headers
+    expect(headers['User-Agent']).toMatch(/^tup-db-client\//)
+    expect(headers['x-opencode-session']).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+    )
+  })
+
+  it('strips a pasted /chat/completions suffix from the base URL', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(finalMessage('ok')))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await testAiConfig({ ...config, baseUrl: 'https://api.test/v1/chat/completions/' })
+
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/v1/chat/completions')
   })
 })

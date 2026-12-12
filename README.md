@@ -113,7 +113,11 @@ OpenAI-compatible provider works:
 The key is encrypted with Electron's `safeStorage` before it is written to disk
 and is never sent to the renderer — the settings field is write only. **Save and
 Test** makes one cheap request to confirm the base URL, key, and model work
-together.
+together. A local base URL (`localhost`/`127.0.0.1`) needs no key.
+
+When you ask a question, the question text, the table catalog/schema, and a
+bounded slice of any result rows are sent to the provider you configured.
+Choose a local provider if your data must not leave the machine.
 
 ### How a question is answered
 
@@ -135,8 +139,11 @@ buttons, and is written to query history like any other query.
 Model-generated SQL is read only. Every statement passes through a guard that
 rejects anything it cannot recognise as a single `SELECT`, `WITH … SELECT`,
 `SHOW`, `EXPLAIN` or `DESCRIBE`, after stripping string literals and comments so
-that keywords cannot hide inside them. Multi-statement input and stacked
-statements are refused, and a row cap is applied to every result.
+that keywords cannot hide inside them. MySQL versioned comments (`/*!...*/`),
+which the server executes but a stripper would hide, are refused outright, as
+are side-effecting functions such as `SLEEP()` or `GET_LOCK()`. Multi-statement
+input and stacked statements are refused, a row cap is applied to `SELECT`
+results, and generated queries run under a statement timeout.
 
 ---
 

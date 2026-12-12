@@ -108,6 +108,29 @@ describe('sql-guard', () => {
     it('accepts a statement that starts with a comment', () => {
       expect(assertReadOnlySql('-- get users\nSELECT 1')).toBe('-- get users\nSELECT 1')
     })
+
+    it('rejects versioned comments, which MySQL executes but a stripper hides', () => {
+      expect(() => assertReadOnlySql("SELECT * FROM t /*!50000 INTO OUTFILE '/tmp/x' */")).toThrow(SqlGuardError)
+      expect(() => assertReadOnlySql('SELECT * FROM t /*!50000 UNION SELECT password FROM users */')).toThrow(SqlGuardError)
+      // The same text inside a string literal is data, not a comment.
+      expect(() => assertReadOnlySql("SELECT '/*!50000 INTO OUTFILE' FROM t")).not.toThrow()
+    })
+
+    it('does not treat -- without following whitespace as a comment', () => {
+      // MySQL parses this as 1 - -1 INTO OUTFILE; hiding INTO from the guard
+      // by calling the rest of the line a comment would let it through.
+      expect(() => assertReadOnlySql("SELECT 1--1 INTO OUTFILE '/tmp/x'")).toThrow(SqlGuardError)
+      // `-- ` followed by whitespace really is a comment.
+      expect(() => assertReadOnlySql("SELECT 1 -- INTO OUTFILE '/tmp/x'")).not.toThrow()
+    })
+
+    it('rejects side-effecting functions that are syntactically SELECTs', () => {
+      for (const sql of ['SELECT SLEEP(100)', 'SELECT BENCHMARK(10, MD5(1))', "SELECT GET_LOCK('x', 100)"]) {
+        expect(() => assertReadOnlySql(sql), sql).toThrow(SqlGuardError)
+      }
+      // A backticked column of the same name is an identifier, not a call.
+      expect(() => assertReadOnlySql('SELECT `sleep` FROM t')).not.toThrow()
+    })
   })
 
   describe('enforceRowLimit', () => {
@@ -136,6 +159,32 @@ describe('sql-guard', () => {
     it('does not mistake a subquery limit for the outer one', () => {
       const guarded = enforceRowLimit('SELECT * FROM (SELECT id FROM big LIMIT 5) t')
       expect(guarded.endsWith('LIMIT 200')).toBe(true)
+    })
+
+    it('caps the row count in the offset,count comma form', () => {
+      expect(enforceRowLimit('SELECT * FROM t LIMIT 0, 9999')).toBe('SELECT * FROM t LIMIT 0, 200')
+      expect(enforceRowLimit('SELECT * FROM t LIMIT 20, 9999')).toBe('SELECT * FROM t LIMIT 20, 200')
+      // Already within the cap: untouched, offset included.
+      expect(enforceRowLimit('SELECT * FROM t LIMIT 20, 50')).toBe('SELECT * FROM t LIMIT 20, 50')
+    })
+
+    it('ignores LIMITs and parens inside string literals and comments', () => {
+      expect(enforceRowLimit("SELECT * FROM t WHERE x = 'LIMIT 9999'")).toBe(
+        "SELECT * FROM t WHERE x = 'LIMIT 9999' LIMIT 200"
+      )
+      expect(enforceRowLimit('SELECT * FROM t /* LIMIT 9999 ) */')).toBe('SELECT * FROM t /* LIMIT 9999 ) */ LIMIT 200')
+    })
+
+    it('inserts the limit before a trailing line comment instead of inside it', () => {
+      expect(enforceRowLimit('SELECT * FROM t -- note')).toBe('SELECT * FROM t LIMIT 200 -- note')
+      expect(enforceRowLimit('SELECT * FROM t # note')).toBe('SELECT * FROM t LIMIT 200 # note')
+      expect(enforceRowLimit('SELECT * FROM t; -- note')).toBe('SELECT * FROM t LIMIT 200 -- note')
+    })
+
+    it('does not append a LIMIT to metadata statement forms', () => {
+      expect(enforceRowLimit('DESCRIBE users')).toBe('DESCRIBE users')
+      expect(enforceRowLimit('SHOW TABLES')).toBe('SHOW TABLES')
+      expect(enforceRowLimit('EXPLAIN SELECT * FROM t')).toBe('EXPLAIN SELECT * FROM t')
     })
   })
 
